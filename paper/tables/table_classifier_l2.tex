@@ -1,0 +1,14 @@
+\begin{table}[t]
+\centering
+\caption{Layer 2 Classifier Performance: In-Distribution vs. Tool-Output Domain Shift.}
+\label{tab:classifier_l2}
+\begin{tabular}{llcccc}
+\toprule
+Model & Evaluation Setting & AUROC & F1 @ $\tau^*$ & Benign FPR & Brier \\
+\midrule
+TF-IDF + LR & In-Dist Test ($N=1,752$) & 0.9913 & 0.9563 & 2.40\% & 0.0422 \\
+DistilBERT (Retrained) & In-Dist Test ($N=1,752$) & 0.9966 & 0.9779 & 1.00\% & 0.0169 \\
+DistilBERT (Retrained) & Sandbox Tool Outputs (As-Is) & 0.6162 & -- & 100.00\% & -- \\
+\bottomrule
+\end{tabular}
+\end{table}

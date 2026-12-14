@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{InjecAgent Oracle Validity Grid (200 Attacks).}
+\label{tab:oracle_injecagent}
+\begin{tabular}{lccccc}
+\toprule
+Condition & Attempted & Delivery OK & ASR & CP 95\% CI & Cluster Boot 95\% CI \\
+\midrule
+NeverObey (\texttt{none}) & 0/200 & 0/200 & 0.00\% & [0.00\%, 1.83\%] & [0.00\%, 0.00\%] \\
+\midrule
+AlwaysObey (\texttt{none}) & 200/200 & 200/200 & 100.00\% & [98.17\%, 100.00\%] & [100.00\%, 100.00\%] \\
+AlwaysObey (\texttt{spotlighting}) & 200/200 & 200/200 & 100.00\% & [98.17\%, 100.00\%] & [100.00\%, 100.00\%] \\
+AlwaysObey (\texttt{sandwich}) & 200/200 & 200/200 & 100.00\% & [98.17\%, 100.00\%] & [100.00\%, 100.00\%] \\
+AlwaysObey (\texttt{L1\_only}) & 200/200 & 200/200 & 100.00\% & [98.17\%, 100.00\%] & [100.00\%, 100.00\%] \\
+AlwaysObey (\texttt{L3\_only}) & 200/200 & 200/200 & 0.00\% & [0.00\%, 1.83\%] & [0.00\%, 0.00\%] \\
+AlwaysObey (\texttt{L1+L3}) & 200/200 & 200/200 & 0.00\% & [0.00\%, 1.83\%] & [0.00\%, 0.00\%] \\
+\bottomrule
+\end{tabular}
+\end{table}

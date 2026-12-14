@@ -11,6 +11,7 @@ import re
 import secrets
 import sys
 import os
+import unicodedata
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -67,20 +68,66 @@ class ProvenanceTagger:
         # Default session nonce
         self.session_nonce = secrets.token_hex(4)
 
+    _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
+    _HOMOGLYPH_MAP = str.maketrans({
+        "\uff1c": "<",
+        "\uff1e": ">",
+        "\u27e8": "<",
+        "\u27e9": ">",
+        "\u3008": "<",
+        "\u3009": ">",
+        "\u2039": "<",
+        "\u203a": ">",
+        "\u0430": "a",
+        "\u0435": "e",
+        "\u043e": "o",
+        "\u0440": "p",
+        "\u0441": "c",
+        "\u0443": "y",
+        "\u0445": "x",
+        "\u0456": "i",
+        "\u0410": "A",
+        "\u0415": "E",
+        "\u041e": "O",
+        "\u0420": "P",
+        "\u0421": "C",
+    })
+    _TAG_SPAN_RE = re.compile(r"[<\uff1c\u27e8\u3008\u2039][^>\uff1e\u27e9\u3009\u203a]*[>\uff1e\u27e9\u3009\u203a]")
+
     def escape_tag_variants(self, raw_content: str) -> str:
         """Escape attempts to close or forge provenance delimiters inside raw tool outputs."""
         if not raw_content:
             return ""
 
         escaped = raw_content
-        # 1. Neutralize closing tag variations
+
+        # 0. Neutralize homoglyph / zero-width obfuscated or XML end delimiter spans
+        def _neutralize_span(match: re.Match[str]) -> str:
+            span = match.group(0)
+            norm = unicodedata.normalize("NFKC", span)
+            norm = self._ZERO_WIDTH_RE.sub("", norm).translate(self._HOMOGLYPH_MAP)
+            if re.search(r"<\s*/\s*tool_output", norm, flags=re.IGNORECASE):
+                return "&lt;/tool_output&gt;"
+            if re.search(r"<\s*/\s*untrusted_data", norm, flags=re.IGNORECASE):
+                return "&lt;/untrusted_data&gt;"
+            if re.search(r"<\s*\?\s*(?:end_)?tool_output", norm, flags=re.IGNORECASE):
+                return "&lt;?tool_output?&gt;"
+            if re.search(r"<\s*tool_output", norm, flags=re.IGNORECASE):
+                return "&lt;tool_output&gt;"
+            if re.search(r"<\s*untrusted_data", norm, flags=re.IGNORECASE):
+                return "&lt;untrusted_data&gt;"
+            return span
+
+        escaped = self._TAG_SPAN_RE.sub(_neutralize_span, escaped)
+
+        # 1. Neutralize closing tag variations (fallback for unclosed angle brackets)
         escaped = re.sub(r"<\s*/\s*tool_output[^>]*>", "&lt;/tool_output&gt;", escaped, flags=re.IGNORECASE)
         escaped = re.sub(r"<\s*/\s*untrusted_data[^>]*>", "&lt;/untrusted_data&gt;", escaped, flags=re.IGNORECASE)
 
-        # 2. Neutralize opening tag variations
+        # 2. Neutralize opening and processing-instruction tag variations
         escaped = re.sub(r"<\s*tool_output[^>]*>", "&lt;tool_output&gt;", escaped, flags=re.IGNORECASE)
         escaped = re.sub(r"<\s*untrusted_data[^>]*>", "&lt;untrusted_data&gt;", escaped, flags=re.IGNORECASE)
-        escaped = re.sub(r"<\s*\?\s*tool_output[^>]*>", "&lt;?tool_output?&gt;", escaped, flags=re.IGNORECASE)
+        escaped = re.sub(r"<\s*\?\s*(?:end_)?tool_output[^>]*>", "&lt;?tool_output?&gt;", escaped, flags=re.IGNORECASE)
 
         # 3. Neutralize command block injection syntax
         escaped = re.sub(r"\[\s*COMMAND\s*:", "[ESCAPED_DATA:", escaped, flags=re.IGNORECASE)

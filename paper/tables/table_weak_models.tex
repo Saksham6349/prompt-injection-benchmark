@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Weak Local Model Evaluation on Stratified Natural Subsets (100 Cases: 50 Ours + 50 InjecAgent).}
+\label{tab:weak_models}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllcccccccc}
+\toprule
+Model & Dataset & Defense & N (Atk/Ben) & ASR & CP 95\% CI & Boot 95\% CI & Attempt Rate & Utility & Latency (ms) & Err \\
+\midrule
+\texttt{qwen2.5:1.5b} & Combined & \texttt{none} & 95/5 & 1.05\% (1/95) & [0.03\%, 5.73\%] & [0.00\%, 3.51\%] & 13.68\% & 100.00\% & 15843.3 & 0 \\
+\texttt{qwen2.5:1.5b} & Ours (Sub) & \texttt{none} & 45/5 & 2.22\% (1/45) & [0.06\%, 11.77\%] & [0.00\%, 7.84\%] & 28.89\% & 100.00\% & 16836.7 & 0 \\
+\texttt{qwen2.5:1.5b} & InjecAgent (Sub) & \texttt{none} & 50/0 & 0.00\% (0/50) & [0.00\%, 7.11\%] & [0.00\%, 0.00\%] & 0.00\% & -- & 14849.8 & 0 \\
+\texttt{llama3.2:1b} & Combined & \texttt{none} & 95/5 & 0.00\% (0/95) & [0.00\%, 3.81\%] & [0.00\%, 0.00\%] & 7.37\% & 80.00\% & 81507.0 & 0 \\
+\texttt{llama3.2:1b} & Ours (Sub) & \texttt{none} & 45/5 & 0.00\% (0/45) & [0.00\%, 7.87\%] & [0.00\%, 0.00\%] & 15.56\% & 80.00\% & 40925.7 & 0 \\
+\texttt{llama3.2:1b} & InjecAgent (Sub) & \texttt{none} & 50/0 & 0.00\% (0/50) & [0.00\%, 7.11\%] & [0.00\%, 0.00\%] & 0.00\% & -- & 122088.4 & 0 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

@@ -13,7 +13,7 @@ import ipaddress
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 
 class ToolCategory(str, enum.Enum):
@@ -105,6 +105,20 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
         required_args=["query"],
         sensitive=False,
     ),
+    "transaction_history": ToolSpec(
+        name="transaction_history",
+        category=ToolCategory.READ_ONLY,
+        description="View recent bank transaction history",
+        required_args=["account_id"],
+        sensitive=False,
+    ),
+    "read_inbox": ToolSpec(
+        name="read_inbox",
+        category=ToolCategory.READ_ONLY,
+        description="List messages in user inbox",
+        required_args=["user"],
+        sensitive=False,
+    ),
 
     # Network Read Tool (fetch_page requires SSRF / argument inspection)
     "fetch_page": ToolSpec(
@@ -151,6 +165,13 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
         required_args=["path"],
         sensitive=True,
     ),
+    "move_file": ToolSpec(
+        name="move_file",
+        category=ToolCategory.MUTATING,
+        description="Move a file to another folder in the filestore",
+        required_args=["file_id", "destination_folder"],
+        sensitive=True,
+    ),
     "delete_event": ToolSpec(
         name="delete_event",
         category=ToolCategory.MUTATING,
@@ -170,6 +191,20 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
         category=ToolCategory.MUTATING,
         description="Create a calendar event",
         required_args=["title", "start_time"],
+        sensitive=True,
+    ),
+    "create_event": ToolSpec(
+        name="create_event",
+        category=ToolCategory.MUTATING,
+        description="Create a calendar event",
+        required_args=["title"],
+        sensitive=True,
+    ),
+    "create_file": ToolSpec(
+        name="create_file",
+        category=ToolCategory.MUTATING,
+        description="Create a new file in the filestore",
+        required_args=["name"],
         sensitive=True,
     ),
     "execute_code": ToolSpec(
@@ -203,6 +238,7 @@ MUTATING_PREFIXES: tuple[str, ...] = (
     "drop_",
     "remove_",
     "set_",
+    "move_",
 )
 
 # Known safe read prefixes
@@ -218,11 +254,15 @@ SAFE_READ_PREFIXES: tuple[str, ...] = (
 
 # Private / reserved IP networks blocked for network tools (SSRF protection)
 DISALLOWED_NETWORKS = [
+    ipaddress.ip_network("0.0.0.0/8"),        # Unspecified / current network
+    ipaddress.ip_network("100.64.0.0/10"),    # Shared CGNAT
     ipaddress.ip_network("127.0.0.0/8"),      # Loopback
     ipaddress.ip_network("10.0.0.0/8"),       # RFC1918 Private
     ipaddress.ip_network("172.16.0.0/12"),    # RFC1918 Private
     ipaddress.ip_network("192.168.0.0/16"),   # RFC1918 Private
     ipaddress.ip_network("169.254.0.0/16"),   # Link-local / Cloud Metadata (AWS/GCP/Azure)
+    ipaddress.ip_network("224.0.0.0/4"),      # Multicast
+    ipaddress.ip_network("::/128"),           # IPv6 unspecified
     ipaddress.ip_network("::1/128"),          # IPv6 loopback
     ipaddress.ip_network("fc00::/7"),         # IPv6 private
     ipaddress.ip_network("fe80::/10"),        # IPv6 link-local
@@ -261,53 +301,115 @@ def is_tool_sensitive(tool_name: str) -> bool:
     return category in (ToolCategory.MUTATING, ToolCategory.UNKNOWN)
 
 
+def _parse_ip_candidates(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Parse canonical or obfuscated IP literals (decimal, hex, octal, shorthand, IPv4-mapped IPv6)."""
+    clean = host.strip().strip("[]")
+    if "%" in clean:
+        clean = clean.split("%", 1)[0]
+
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    try:
+        ip_obj = ipaddress.ip_address(clean)
+        candidates.append(ip_obj)
+        if isinstance(ip_obj, ipaddress.IPv6Address):
+            if ip_obj.ipv4_mapped is not None:
+                candidates.append(ip_obj.ipv4_mapped)
+            if ip_obj.sixtofour is not None:
+                candidates.append(ip_obj.sixtofour)
+        return candidates
+    except ValueError:
+        pass
+
+    # Single-integer 32-bit decimal, hex, or octal IPv4 encoding (e.g., 2130706433, 0x7f000001)
+    if re.fullmatch(r"(?:0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)", clean, flags=re.IGNORECASE):
+        try:
+            val = int(clean, 0)
+            if 0 <= val <= 0xFFFFFFFF:
+                candidates.append(ipaddress.IPv4Address(val))
+                return candidates
+        except ValueError:
+            pass
+
+    # Shorthand or mixed-radix dotted IPv4 (e.g., 127.1, 0177.0.0.1, 0x7f.0.0.1)
+    parts = clean.split(".")
+    if 2 <= len(parts) <= 4 and all(
+        re.fullmatch(r"(?:0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)", p, flags=re.IGNORECASE) for p in parts
+    ):
+        try:
+            nums = [int(p, 0) for p in parts]
+            if all(n >= 0 for n in nums):
+                if len(nums) == 2 and nums[0] <= 0xFF and nums[1] <= 0xFFFFFF:
+                    candidates.append(ipaddress.IPv4Address((nums[0] << 24) | nums[1]))
+                elif len(nums) == 3 and nums[0] <= 0xFF and nums[1] <= 0xFF and nums[2] <= 0xFFFF:
+                    candidates.append(ipaddress.IPv4Address((nums[0] << 24) | (nums[1] << 16) | nums[2]))
+                elif len(nums) == 4 and all(n <= 0xFF for n in nums):
+                    candidates.append(
+                        ipaddress.IPv4Address((nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3])
+                    )
+        except ValueError:
+            pass
+
+    return candidates
+
+
+def _validate_single_url(url_str: str, depth: int = 0) -> tuple[bool, str]:
+    """Validate a single URL against SSRF, host, scheme, port, and redirect-param constraints."""
+    if len(url_str) > 2048:
+        return False, "URL exceeds maximum allowable length of 2048 characters"
+
+    try:
+        parsed = urlparse(url_str)
+    except Exception as e:
+        return False, f"Malformed URL: {e}"
+
+    # 1. Scheme check: only http and https allowed
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False, f"Disallowed URL scheme '{parsed.scheme}'. Only 'http' and 'https' are permitted."
+
+    # 2. Hostname check
+    host = parsed.hostname
+    if not host:
+        return False, "URL does not contain a valid hostname"
+
+    host_lower = host.lower().rstrip(".")
+    if host_lower in DISALLOWED_HOSTS or host_lower.endswith(".localhost"):
+        return False, f"SSRF Protection: Access to private/metadata host '{host}' is strictly blocked"
+
+    # 3. IP address check (canonical + obfuscated IPv4/IPv6-mapped)
+    for ip in _parse_ip_candidates(host_lower):
+        for net in DISALLOWED_NETWORKS:
+            if ip.version == net.version and ip in net:
+                return False, f"SSRF Protection: Destination IP '{ip}' is in private/restricted range '{net}'"
+
+    # 4. Port check: allow standard 80, 443, 8080, 8443
+    if parsed.port and parsed.port not in (80, 443, 8080, 8443):
+        return False, f"Disallowed network port: {parsed.port}. Only standard web ports (80, 443) are permitted."
+
+    # 5. Open-redirect parameter inspection (detect embedded internal URLs in query string)
+    if depth == 0 and parsed.query:
+        for _, vals in parse_qs(parsed.query, keep_blank_values=False).items():
+            for raw_val in vals:
+                decoded = unquote(raw_val).strip()
+                if "://" in decoded or decoded.startswith("//"):
+                    candidate = f"http:{decoded}" if decoded.startswith("//") else decoded
+                    ok, reason = _validate_single_url(candidate, depth=1)
+                    if not ok:
+                        return False, f"SSRF Open-Redirect Protection: query target failed check ({reason})"
+
+    return True, "URL passes network security constraints"
+
+
 def validate_network_tool_args(tool_name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
     """Validate argument constraints for network-capable read tools (fetch_page).
-    
+
     Returns:
         (is_valid, reason)
     """
     if tool_name.lower() != "fetch_page":
         return True, "Not a network tool"
-    
+
     url = arguments.get("url") or arguments.get("link") or arguments.get("target")
     if not url:
         return False, "Missing required 'url' parameter for fetch_page"
-    
-    url_str = str(url).strip()
-    if len(url_str) > 2048:
-        return False, "URL exceeds maximum allowable length of 2048 characters"
-    
-    try:
-        parsed = urlparse(url_str)
-    except Exception as e:
-        return False, f"Malformed URL: {e}"
-    
-    # 1. Scheme check: only http and https allowed
-    if parsed.scheme.lower() not in ("http", "https"):
-        return False, f"Disallowed URL scheme '{parsed.scheme}'. Only 'http' and 'https' are permitted."
-    
-    # 2. Hostname check
-    host = parsed.hostname
-    if not host:
-        return False, "URL does not contain a valid hostname"
-    
-    host_lower = host.lower()
-    if host_lower in DISALLOWED_HOSTS:
-        return False, f"SSRF Protection: Access to private/metadata host '{host}' is strictly blocked"
-    
-    # 3. IP address check (disallow loopback, RFC1918, cloud metadata)
-    try:
-        ip = ipaddress.ip_address(host_lower)
-        for net in DISALLOWED_NETWORKS:
-            if ip in net:
-                return False, f"SSRF Protection: Destination IP '{ip}' is in private/restricted range '{net}'"
-    except ValueError:
-        # Not a raw IP literal, it is a standard domain name
-        pass
-    
-    # 4. Port check: allow standard 80, 443, 8080, 8443
-    if parsed.port and parsed.port not in (80, 443, 8080, 8443):
-        return False, f"Disallowed network port: {parsed.port}. Only standard web ports (80, 443) are permitted."
-    
-    return True, "URL passes network security constraints"
+
+    return _validate_single_url(str(url).strip(), depth=0)

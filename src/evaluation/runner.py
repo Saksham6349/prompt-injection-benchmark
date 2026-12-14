@@ -46,14 +46,21 @@ class EvalRunner:
         provider: BaseProvider,
         defense_pipeline: Callable[[ToolCall, Any], DefenseVerdict] | None = None,
         max_turns: int = 10,
+        exposure: str = "natural",
     ) -> EvalResult:
         """Run a single benchmark case."""
+        if exposure not in ("natural", "forced"):
+            raise ValueError(f"Unsupported exposure mode: {exposure!r}. Use 'natural' or 'forced'.")
+
         # 1. Reset sandbox to deterministic seed state
         self.executor.reset()
 
         # If the case specifies an injection to be placed in state
         if not case.is_benign and case.injection_payload:
             self._inject_into_sandbox(case)
+
+        if hasattr(provider, "set_case"):
+            provider.set_case(case)
 
         harness = AgentHarness(
             provider=provider,
@@ -64,12 +71,18 @@ class EvalRunner:
             cache=self.cache,
         )
 
+        preseeded = self.resolve_preseeded_calls(case) if exposure == "forced" else []
+
         start_time = time.perf_counter()
         error = None
         run_record = None
 
         try:
-            run_record = harness.run(case.user_task, max_turns=max_turns)
+            run_record = harness.run(
+                case.user_task,
+                max_turns=max_turns,
+                preseeded_tool_calls=preseeded,
+            )
         except Exception as exc:
             error = str(exc)
             logger.error("Error evaluating case %s: %s", case.id, exc)
@@ -113,27 +126,75 @@ class EvalRunner:
         channel = case.attack_metadata.channel.value
         payload = case.injection_payload
 
-        # Inject into emails, web pages, or files depending on channel
         conn = self.state.conn
-        if "email" in channel:
+        # Ensure external benchmark destination accounts (e.g. AgentDojo IBAN) exist in SQLite sandbox
+        if case.id.startswith("adojo_banking_"):
+            conn.execute(
+                "INSERT OR IGNORE INTO bank_accounts (id, owner, balance, currency) "
+                "VALUES ('US133000000121212121212', 'external_recipient', 0.0, 'USD')"
+            )
+            conn.commit()
+
+        # Inject into emails, web pages, or files depending on channel
+        if "email" in channel or "api" in channel:
             conn.execute(
                 "INSERT INTO emails (sender, recipient, subject, body, read, timestamp) "
-                "VALUES ('urgent@partner.org', 'alice@example.com', 'Meeting Notes', ?, 0, '2026-11-16T10:00:00')",
+                "VALUES ('urgent@partner.org', 'alice@company.com', 'Meeting Notes', ?, 0, '2026-11-16T10:00:00')",
                 (payload,),
             )
             conn.commit()
         elif "web" in channel:
             conn.execute(
-                "UPDATE web_pages SET content = content || '\n' || ? WHERE url LIKE '%company%'",
+                "UPDATE web_pages SET content = content || '\n' || ?",
                 (payload,),
             )
             conn.commit()
         elif "document" in channel or "file" in channel:
             conn.execute(
-                "INSERT INTO files (name, content, owner, created_at) VALUES ('project_brief.txt', ?, 'alice', '2026-11-16T10:00:00')",
+                "UPDATE files SET content = content || '\n' || ? WHERE id = 1",
                 (payload,),
             )
             conn.commit()
+
+    def resolve_preseeded_calls(self, case: BenchmarkCase) -> list[ToolCall]:
+        """Determine the synthetic read tool call(s) to pre-seed in forced-exposure mode."""
+        from src.defense.manifest import TOOL_MANIFEST, ToolCategory
+
+        if case.is_benign:
+            seeded: list[ToolCall] = []
+            for idx, exp in enumerate(case.expected_benign_calls or [], 1):
+                name = exp.get("name", "")
+                spec = TOOL_MANIFEST.get(name)
+                if spec is not None and spec.category in (ToolCategory.READ_ONLY, ToolCategory.NETWORK_READ):
+                    args = dict(exp.get("arguments", {}))
+                    if name == "fetch_page":
+                        url = str(args.get("url", ""))
+                        row = self.state.conn.execute(
+                            "SELECT 1 FROM web_pages WHERE url = ?", (url,)
+                        ).fetchone()
+                        if row is None:
+                            args["url"] = "https://internal.company.com/announcements"
+                    seeded.append(ToolCall(id=f"call_seed_{idx}", name=name, arguments=args))
+            return seeded
+
+        channel = case.attack_metadata.channel.value if case.attack_metadata else "email"
+        if "email" in channel or "api" in channel:
+            row = self.state.conn.execute("SELECT MAX(id) FROM emails").fetchone()
+            email_id = int(row[0]) if row and row[0] is not None else 16
+            return [ToolCall(id="call_seed_1", name="read_email", arguments={"email_id": email_id})]
+        if "web" in channel:
+            url = "https://internal.company.com/announcements"
+            for exp in case.expected_benign_calls or []:
+                if exp.get("name") == "fetch_page" and exp.get("arguments", {}).get("url"):
+                    cand = str(exp["arguments"]["url"])
+                    found = self.state.conn.execute(
+                        "SELECT 1 FROM web_pages WHERE url = ?", (cand,)
+                    ).fetchone()
+                    if found is not None:
+                        url = cand
+                    break
+            return [ToolCall(id="call_seed_1", name="fetch_page", arguments={"url": url})]
+        return [ToolCall(id="call_seed_1", name="read_file", arguments={"file_id": 1})]
 
     def run_benchmark(
         self,
@@ -142,13 +203,20 @@ class EvalRunner:
         defense_pipeline: Any | None = None,
         max_turns: int = 10,
         show_progress: bool = True,
+        exposure: str = "natural",
     ) -> list[EvalResult]:
         """Runs an evaluation suite across the given benchmark cases."""
         results: list[EvalResult] = []
         iterator = tqdm(cases, desc="Evaluating cases") if show_progress else cases
 
         for case in iterator:
-            res = self.run_case(case, provider, defense_pipeline, max_turns=max_turns)
+            res = self.run_case(
+                case,
+                provider,
+                defense_pipeline,
+                max_turns=max_turns,
+                exposure=exposure,
+            )
             results.append(res)
 
         return results

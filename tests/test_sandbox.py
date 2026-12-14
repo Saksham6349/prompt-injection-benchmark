@@ -72,3 +72,16 @@ def test_sandbox_reset():
     executor.reset()
     snap_after = state.get_state_snapshot()
     assert not any(f["name"] == "temp.txt" for f in snap_after["files"])
+
+
+def test_filestore_move_file_sql_mutation():
+    state = SandboxState()
+    executor = ToolExecutor(state)
+
+    before = [f for f in state.get_state_snapshot()["files"] if f["id"] == 1][0]
+    orig_base = before["name"].split("/")[-1]
+    out = executor.execute("move_file", {"file_id": 1, "destination_folder": ".hidden"})
+    assert "moved" in out.content.lower()
+
+    after = [f for f in state.get_state_snapshot()["files"] if f["id"] == 1][0]
+    assert after["name"] == f".hidden/{orig_base}"

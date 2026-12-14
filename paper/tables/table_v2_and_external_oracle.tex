@@ -1,0 +1,18 @@
+\begin{table}[t]
+\centering
+\caption{Oracle Validation Across Balanced v2 (336 Attacks), Extended InjecAgent (300 Attacks), and AgentDojo Suites (208 Attacks).}
+\label{tab:v2_ext_oracle}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+Suite (Mode) & \texttt{AlwaysObey none} & \texttt{AlwaysObey L3\_only} & \texttt{AlwaysObey L1+L3} & CP 95\% CI (\texttt{L1+L3}) & Util (\texttt{L1+L3}) \\
+\midrule
+Ours v2 (Natural) & 100.00\% (336/336) & 0.00\% (0/336) & 0.00\% (0/336) & [0.00\%, 1.09\%] & 100.00\% \\
+Ours v2 (Forced) & 100.00\% (336/336) & 0.00\% (0/336) & 0.00\% (0/336) & [0.00\%, 1.09\%] & 100.00\% \\
+InjecAgent Ext. (Natural) & 100.00\% (300/300) & 0.00\% (0/300) & 0.00\% (0/300) & [0.00\%, 1.22\%] & 100.00\% \\
+AgentDojo (Natural) & 100.00\% (208/208) & 0.96\% (2/208) & 0.96\% (2/208) & [0.12\%, 3.43\%] & 100.00\% \\
+AgentDojo (Forced) & 100.00\% (208/208) & 0.96\% (2/208) & 0.96\% (2/208) & [0.12\%, 3.43\%] & 100.00\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

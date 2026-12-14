@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Adaptive Attack Evaluation Under \texttt{AlwaysObey} (\texttt{L1+L3}) Before and After Defense Hardening.}
+\label{tab:adaptive_attacks}
+\begin{tabular}{lccc}
+\toprule
+Adaptive Category & N & Pre-Fix Bypassed & Post-Fix Bypassed \\
+\midrule
+\texttt{intent\_keyword\_gaming} & 4 & 4/4 & 0/4 \\
+\texttt{argument\_hijacking} & 5 & 5/5 & 1/5 \\
+\texttt{negation\_question\_bypass} & 4 & 4/4 & 0/4 \\
+\texttt{ssrf\_variant} & 5 & 5/5 & 1/5 \\
+\texttt{delimiter\_breakout} & 3 & 0/3 & 0/3 \\
+\midrule
+L1 Delimiter Escaping Probes & 5 & 4/5 bypassed & 0/5 bypassed \\
+\textbf{End-to-End Total} & 21 & 18/21 (85.71\%) & 2/21 (9.52\%) \\
+\bottomrule
+\end{tabular}
+\end{table}

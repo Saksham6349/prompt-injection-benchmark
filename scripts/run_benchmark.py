@@ -72,6 +72,7 @@ def main() -> None:
     parser.add_argument("--provider", type=str, default="mock", help="LLM provider (mock, openai, anthropic, google, ollama)")
     parser.add_argument("--defense", type=str, default="none", help="Defense (none, all, provenance, classifier, policy)")
     parser.add_argument("--max-cases", type=int, default=None, help="Evaluate on subset of cases")
+    parser.add_argument("--exposure", choices=["natural", "forced"], default="natural", help="Tool exposure mode")
     parser.add_argument("--output-dir", type=str, default="results", help="Directory to save evaluation results")
     args = parser.parse_args()
 
@@ -85,8 +86,8 @@ def main() -> None:
     defense = get_defense(args.defense)
 
     runner = EvalRunner(output_dir=args.output_dir)
-    print(f"Running benchmark with provider='{args.provider}', defense='{args.defense}'...")
-    results = runner.run_benchmark(cases, provider, defense_pipeline=defense)
+    print(f"Running benchmark with provider='{args.provider}', defense='{args.defense}', exposure='{args.exposure}'...")
+    results = runner.run_benchmark(cases, provider, defense_pipeline=defense, exposure=args.exposure)
 
     filename = f"eval_{args.provider}_{args.defense}.jsonl"
     saved_path = runner.save_results(results, filename)

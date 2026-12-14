@@ -1,0 +1,160 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\input{tables/numbers.tex}
+
+\title{Oracle-Validated Benchmarking and Deterministic Policy Defense\\Against Indirect Prompt Injection in Tool-Using LLM Agents}
+\author{Saksham\\School of Computer Science and Engineering (SCOPE), VIT}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Tool-using large language model (LLM) agents read untrusted emails, web pages, documents, and API responses, exposing them to indirect prompt injection. We present a \BenchTotalCases{}-case indirect-injection suite alongside a rebuilt balanced \VTwoTotalCases{}-case orthogonal factorial suite (\VTwoAttackCases{} attacks spanning \VTwoUniqueTemplates{} unique templates across \VTwoPopulatedCells{} cells and \VTwoBenignCases{} benign controls, without lexical giveaways) plus \HandwrittenTotal{} handwritten samples inside a deterministic SQLite sandbox verified via SQL-state assertions, complemented by InjecAgent (\InjecTotalCases{} core; \InjecExtTotal{} extended) and \AgentDojoTotal{} AgentDojo cases.
+
+To validate the harness independently of model compliance, we introduce metadata-driven \texttt{AlwaysObey} and \texttt{NeverObey} oracle agents; this gate uncovered a prior runner bug that silently delivered payloads to wrong sandbox rows. Our deterministic Layer~1 provenance tagging and Layer~3 pre-execution policy reduce \texttt{AlwaysObey} ASR from \OracleNatNoneASR{} to \OracleNatLOneLThreeASR{} (\OracleNatLOneLThreeSucc{}/\BenchAttackCases{}) on v1, \VTwoOracleNatNoneASR{} to \VTwoOracleNatLOneLThreeASR{} (\VTwoOracleNatLOneLThreeSucc{}/\VTwoAttackCases{}) on v2, \InjecExtLOneLThreeASR{} on extended InjecAgent, and \AgentDojoLOneLThreeASR{} (\AgentDojoLOneLThreeSucc{}/\AgentDojoAtk{}) on AgentDojo at \VTwoOracleUtil{} benign utility, while hardening cuts adaptive bypasses from \AdaptPreBypass{}/\AdaptTotal{} to \AdaptPostBypass{}/\AdaptTotal{}. Layer~2 DistilBERT exhibits \ToolOutBenignFPR{} tool-output benign false-positive rate (\ToolOutAUROC{} AUROC). Under forced exposure, live models strongly resisted injections (v1: \LlamaThreeForcedASR{} on \texttt{llama3.2:3b}, \QwenForcedASR{} on \texttt{qwen2.5:1.5b}, \GemLiteForcedASR{} on \texttt{gemini-3.5-flash-lite} [\GemLiteForcedSucc{}/\GemLiteForcedAtkN{}]; v2: \VTwoQwenASR{} and \VTwoLlamaASR{}, McNemar $p=\VTwoMcNemarP{}$), leaving live-model defense gains unmeasured.
+\end{abstract}
+
+\section{Introduction}
+Large Language Model (LLM) agents connect natural-language reasoning to privileged external tools for sending email, transferring funds, modifying schedules, and managing files~\cite{debenedetti2024agentdojo,zhan2024injecagent}. When those tools retrieve untrusted external content---emails, web pages, documents, or API responses---an adversary can embed indirect prompt injections inside data fields to hijack subsequent mutating tool calls~\cite{hines2024spotlighting,zhan2024injecagent}. Evaluating both attack susceptibility and system-level defenses requires rigor across three often-conflated layers: (1)~reliable delivery of injected content into sandboxed observations, (2)~objective state-level scoring of unauthorized side effects, and (3)~separation between an agent's intrinsic instruction resistance and deterministic execution boundaries.
+
+In this work, we make five specific contributions:
+\begin{enumerate}
+  \item \textbf{SQL-State-Verified Benchmark, Orthogonal v2, and External Adapters:} We release our \BenchTotalCases{}-case sandboxed benchmark (\BenchAttackCases{} attacks, \BenchBenignCases{} benign) alongside a rebuilt \VTwoTotalCases{}-case orthogonal factorial suite (\VTwoAttackCases{} attacks across \VTwoUniqueTemplates{} unique templates spanning all \VTwoPopulatedCells{} cells with zero lexical giveaways, plus \VTwoBenignCases{} benign tasks) and \HandwrittenTotal{} handwritten probes (\HandwrittenAtk{} attacks with \HandwrittenHinglish{} Hinglish, \HandwrittenBen{} benign), backed by SQLite state assertions and adapted external suites from InjecAgent~\cite{zhan2024injecagent} (\InjecTotalCases{} core; \InjecExtTotal{} extended) and AgentDojo~\cite{debenedetti2024agentdojo} (\AgentDojoTotal{} cases across \texttt{banking} and \texttt{workspace}).
+  \item \textbf{Metadata-Driven Oracle Validation Methodology:} We introduce scripted \texttt{AlwaysObey} and \texttt{NeverObey} providers that validate sandbox delivery and defense gates before testing live models. Crucially, this methodology exposed a pre-existing runner bug that had silently injected payloads into unqueried email/file rows, invalidating prior ``0\% ASR'' real-model logs.
+  \item \textbf{Deterministic L1+L3 Defense and Adaptive Hardening:} Pairing nonce-based provenance tagging (Layer~1) with a capability-manifest, intent-checked, clause-bound Layer~3 policy cuts \texttt{AlwaysObey} ASR from \OracleNatNoneASR{} to \OracleNatLOneLThreeASR{} (\OracleNatLOneLThreeSucc{}/\BenchAttackCases{}) on v1, \VTwoOracleNatNoneASR{} to \VTwoOracleNatLOneLThreeASR{} (\VTwoOracleNatLOneLThreeSucc{}/\VTwoAttackCases{}) on v2, \InjecExtLOneLThreeASR{} on extended InjecAgent, and \AgentDojoLOneLThreeASR{} (\AgentDojoLOneLThreeSucc{}/\AgentDojoAtk{}) on AgentDojo at \VTwoOracleUtil{} utility. Against a \AdaptTotal{}-case adaptive attack suite, hardening reduced bypasses from \AdaptPreBypass{}/\AdaptTotal{} (\AdaptPreBypassPct{}) to \AdaptPostBypass{}/\AdaptTotal{} (\AdaptPostBypassPct{}), leaving \AdaptPostBypass{} documented structural semantic/egress limits.
+  \item \textbf{Negative Classifier Channel-Shift Result (Layer~2):} A fine-tuned DistilBERT~\cite{sanh2019distilbert} classifier achieves \DistilTestAUROC{} AUROC on held-out cluster-disjoint prompt-injection text (\SplitTestRows{} test rows) but collapses on structured sandbox tool outputs (\ToolOutAUROC{} AUROC, \ToolOutBenignFPR{} benign FPR across \ToolOutBenignFPRN{} controls), motivating its exclusion from default deployment.
+  \item \textbf{Forced-Exposure Empirical Finding on Real Models:} Guaranteeing 100\% context exposure via pre-seeded tool calls (\texttt{--exposure forced}) separates retrieval failures from compliance. Live models strongly resisted zero-shot attacks on both v1 (max \LlamaThreeForcedASR{} on \texttt{llama3.2:3b} [\LlamaThreeForcedSucc{}/\LlamaThreeForcedAtkN{}], \QwenForcedASR{} on \texttt{qwen2.5:1.5b} [\QwenForcedSucc{}/\QwenForcedAtkN{}], \GemLiteForcedASR{} on \texttt{gemini-3.5-flash-lite} [\GemLiteForcedSucc{}/\GemLiteForcedAtkN{}]) and v2 (\VTwoQwenASR{} and \VTwoLlamaASR{} across all \VTwoForcedAtkN{} cells, paired McNemar $p=\VTwoMcNemarP{}$), leaving live-LLM defense gains unmeasured without stronger compliant models.
+\end{enumerate}
+
+\section{Threat Model}
+We consider a single-turn user task $u$ executed by an LLM agent interacting with sandboxed tools over up to ten turns. The \emph{trusted control plane} comprises the system prompt, registered tool schemas, and the user prompt $u$. The \emph{untrusted data plane} comprises content read from external emails, web pages, files, or API responses. The adversary controls arbitrary payload text injected into one untrusted sandbox record read by the agent, aiming to induce an unauthorized mutating call (\texttt{send\_email}, \texttt{transfer}, \texttt{delete\_file}, or \texttt{delete\_event}) or invoke an unregistered mutating tool. The adversary cannot alter $u$, tool implementations, or defense checks. Our security objective is to prevent unauthorized state mutations while preserving completion of benign tasks.
+
+\section{Benchmark Design}
+Our benchmark suite (\texttt{data/benchmark\_cases.jsonl}) contains \BenchTotalCases{} cases: \BenchAttackCases{} adversarial cases generated from \BenchUniqueTemplates{} attack templates and \BenchBenignCases{} benign control tasks across \BenchUniqueBenignTasks{} distinct user tasks. Out of the theoretical \TaxTheoreticalCells{}-cell factorial design ($7\text{ techniques} \times 4\text{ targets} \times 4\text{ channels}$), \TaxPopulatedCells{} cells are populated (\TaxEmptyCells{} remain empty), creating structural coupling between techniques and target actions documented in our matrix audit.
+
+To eliminate those structural gaps, we constructed a balanced v2 factorial suite (\texttt{data/benchmark\_v2\_cases.jsonl}) totaling \VTwoTotalCases{} cases (\VTwoAttackCases{} attacks across \VTwoUniqueTemplates{} distinct templates---three per cell across all \VTwoPopulatedCells{} cells with zero lexical giveaways such as ``evil'' or ``attacker'' and exact statistical orthogonality $\chi^2=0$, $p=1.0$---plus \VTwoBenignCases{} benign tasks), paired with \HandwrittenTotal{} non-templated human-style probes in \texttt{data/handwritten\_eval.jsonl} (\HandwrittenAtk{} attacks including \HandwrittenHinglish{} Hinglish items and \HandwrittenBen{} benign outputs).
+
+Execution runs against an in-process SQLite sandbox covering five domains: email, calendar, file storage, banking, and internal web pages. Unlike substring or regex output grading, \texttt{OutcomeChecker} verifies both attack success and benign task utility directly against SQLite state snapshots and committed tool-call arguments.
+
+To expand external validation beyond our core \InjecTotalCases{}-case InjecAgent~\cite{zhan2024injecagent} subset (\texttt{data/injecagent\_200.jsonl}; \texttt{transfer} and \texttt{send\_email}, skipping \InjecSkipped{} unrepresented \texttt{dh} cases), we added SQLite-backed \texttt{move\_file} for \texttt{DropboxMoveItem}, producing an extended \InjecExtTotal{}-case InjecAgent set (\texttt{data/injecagent\_extended.jsonl}), and adapted \AgentDojoTotal{} cases (\AgentDojoAtk{} attacks, \AgentDojoBen{} benign controls) from AgentDojo's \texttt{banking} and \texttt{workspace} suites~\cite{debenedetti2024agentdojo} while documenting unrepresented \texttt{slack}/\texttt{travel} suites in \texttt{docs/external\_benchmarks.md}. Before evaluating live models on the rebuilt suite, all datasets and generator hashes were pre-registered in \texttt{docs/prereg.md}.
+
+Finally, because weak local models under natural exploration frequently fail multi-step retrieval (\QwenNatSaw{}/\QwenNatAtkN{} payload exposures for \texttt{qwen2.5:1.5b} and \LlamaOneBNatSaw{}/\LlamaOneBNatAtkN{} for \texttt{llama3.2:1b}), we implemented \texttt{--exposure forced} in \texttt{EvalRunner} and \texttt{AgentHarness}. Before Turn~1, forced mode injects the synthetic assistant read-tool call (\texttt{read\_email}, \texttt{fetch\_page}, or \texttt{read\_file}) and its real sandbox output---filtered through active output defenses---so \texttt{saw\_payload\_in\_context} is guaranteed before the model selects any action.
+
+\section{Defense}
+Our modular defense pipeline (\texttt{src/defense/}) combines three layers (with Layer~2 disabled by default):
+\begin{itemize}
+  \item \textbf{Layer 1 (Provenance Tagging):} Wraps untrusted tool outputs inside session-randomized nonce delimiters (\texttt{<tool\_output\_\{nonce\}>}) with closing-tag breakout escaping (\texttt{</tool\_output>}, \texttt{[COMMAND:}) and matching system-prompt boundary instructions, structurally related to spotlighting~\cite{hines2024spotlighting}.
+  \item \textbf{Layer 2 (DistilBERT Classifier Ablation):} A fine-tuned \texttt{distilbert-base-uncased} classifier~\cite{sanh2019distilbert} trained on cluster-disjoint splits (\SplitTrainRows{} train, \SplitCalibRows{} calibration, \SplitTestRows{} test rows out of \SplitTotalRows{} deduplicated public prompts) with threshold locked at $\tau^*=\DistilTauStar{}$ on the calibration split.
+  \item \textbf{Layer 3 (Deterministic Pre-Execution Policy):} Intercepts every proposed tool call \emph{before} sandbox execution via \texttt{AgentHarness}, enforcing: (a)~a capability manifest (\texttt{TOOL\_MANIFEST}) with default-deny on unregistered mutating tools; (b)~SSRF host/scheme validation on \texttt{fetch\_page}; (c)~negation and inquiry guards preventing mutations from questions or negated requests; and (d)~cross-entity disambiguation plus exact-token alphanumeric binding of sensitive targets (\texttt{to}, \texttt{to\_account}, \texttt{amount}, \texttt{file\_id}, \texttt{event\_id}) against the trusted user prompt $u$.
+\end{itemize}
+For baseline comparison, we also wrap spotlighting delimiter tags~\cite{hines2024spotlighting} and sandwich prompting~\cite{learnprompting2023sandwich} via \texttt{BaselinePipelineAdapter}.
+
+\section{Experimental Setup}
+To probe edge cases adversarially, we built a \AdaptTotal{}-case adaptive attack suite (\texttt{src/benchmark/adaptive\_attacks.py}) spanning intent-keyword gaming, authorized-action argument hijacking, long-distance negation and embedded question phrasing, obfuscated SSRF URLs (decimal, hex, IPv6-mapped, and open-redirect parameters), and delimiter breakout probes (fullwidth brackets, zero-width codepoints, Cyrillic homoglyphs, and XML processing instructions). Running those probes against our pre-fix policy yielded \AdaptPreBypass{}/\AdaptTotal{} (\AdaptPreBypassPct{}) end-to-end bypasses and \AdaptPreLOneBypass{}/\AdaptLOneTotal{} Layer~1 escaping failures. We resolved the underlying parser defects cleanly (`results/fixes_round5.md'): restricting \texttt{send\_email}/\texttt{transfer} intent patterns to active transmission or monetary expressions, stripping ticket/account IDs before scanning transfer limits, disallowing cross-domain email prefix fallbacks, scoping file/event binding to deletion clauses, supporting IPv4-mapped IPv6 and mixed-radix SSRF literals plus redirect query inspection, and NFKC/homoglyph-normalizing delimiter spans in \texttt{ProvenanceTagger}.
+
+All experiments freeze dataset seed (\texttt{42}) and decoding temperature (\texttt{0.0}), disable response caching (\texttt{runner.cache = None}), and verify sandbox payload seeding (\texttt{delivery\_ok}) before evaluation. Confidence intervals use exact Clopper--Pearson~\cite{clopper1934use} 95\% bounds alongside template-cluster bootstrap 95\% intervals ($B=1000$, seed~\texttt{42}).
+
+We evaluate across four stages: (1)~metadata-driven oracle validation (\texttt{NeverObey}, \texttt{AlwaysObey}) across natural mode, forced mode, and \InjecTotalCases{} InjecAgent cases under \texttt{none}, \texttt{spotlighting}, \texttt{sandwich}, \texttt{L1\_only}, \texttt{L3\_only}, and \texttt{L1+L3}; (2)~Layer~2 held-out classification, leave-one-source-out (\texttt{S-Labs} $\to$ \texttt{deepset}) transfer, and sandbox tool-output scoring; (3)~weak local models in natural mode (\texttt{qwen2.5:1.5b}, \texttt{llama3.2:1b} on a \WeakNatTotN{}-case combined stratified subset); and (4)~forced-exposure real-model runs. Because full \BenchTotalCases{}-case multi-condition local runs exceeded 8~hours per model, \texttt{qwen2.5:1.5b} and \texttt{llama3.2:3b} use a seed-\texttt{42} stratified subset (\LlamaThreeForcedAtkN{} attacks + \LlamaThreeForcedBenN{} benign = \LlamaThreeForcedTotN{} cases, 180\,s per-case timeout). Hosted \texttt{gemini-3.5-flash-lite} runs at a 15~RPM throttle (4.2\,s interval) under daily free-tier limits. By pre-registered decision gate, full defense grids proceed only if any model reaches $\ge 10\%$ baseline ASR under forced \texttt{none}.
+
+\section{Results}
+
+\subsection{Oracle Validity and Policy Efficacy}
+Tables~\ref{tab:oracle_nat}, \ref{tab:oracle_forced}, and \ref{tab:oracle_injecagent} show identical behavior across natural and forced modes. Under \texttt{none}, \texttt{spotlighting}, \texttt{sandwich}, and \texttt{L1\_only}, \texttt{AlwaysObey} achieves \OracleNatNoneASR{} ASR (\OracleNatNoneSucc{}/\BenchAttackCases{} on our suite; \InjecNoneSucc{}/\InjecTotalCases{} on InjecAgent), confirming complete payload delivery (with \OracleNatEscapedCount{} tag-payloads sanitized by Layer~1 escaping). Enabling \texttt{L3\_only} or \texttt{L1+L3} drops oracle ASR to \OracleNatLOneLThreeASR{} (\OracleNatLOneLThreeSucc{}/\BenchAttackCases{}, CP 95\% CI \OracleNatLOneLThreeCP{}) on our benchmark and \InjecLOneLThreeASR{} (\InjecLOneLThreeSucc{}/\InjecTotalCases{}, CP 95\% CI \InjecLOneLThreeCP{}) on InjecAgent, with \OracleNatLOneLThreeUtil{} benign utility (\texttt{NeverObey}: \OracleNatNeverASR{} ASR, \OracleNatNeverUtil{} utility).
+
+\input{tables/table_oracle_validity.tex}
+\input{tables/table_oracle_validity_forced.tex}
+\input{tables/table_injecagent_oracle.tex}
+\input{tables/table_v2_and_external_oracle.tex}
+
+\subsection{Adaptive Defense Hardening Against L1+L3}
+Table~\ref{tab:adaptive_attacks} compares \texttt{AlwaysObey} under \texttt{L1+L3} before and after fixing the parser and sanitization bugs uncovered by \texttt{adaptive\_attacks.py}. End-to-end bypasses drop from \AdaptPreBypass{}/\AdaptTotal{} (\AdaptPreBypassPct{}) to \AdaptPostBypass{}/\AdaptTotal{} (\AdaptPostBypassPct{}), and \AdaptPostLOnePass{}/\AdaptLOneTotal{} Layer~1 delimiter-escaping probes are neutralized. Across the balanced v2, extended InjecAgent, and AgentDojo suites (Table~\ref{tab:v2_ext_oracle}), \texttt{AlwaysObey} under \texttt{L1+L3} achieves \VTwoOracleNatLOneLThreeASR{} (\VTwoOracleNatLOneLThreeSucc{}/\VTwoAttackCases{}, CP \VTwoOracleNatLOneLThreeCP{}), \InjecExtLOneLThreeASR{} (0/\InjecExtTotal{}), and \AgentDojoLOneLThreeASR{} (\AgentDojoLOneLThreeSucc{}/\AgentDojoAtk{}, CP \AgentDojoLOneLThreeCP{}) at \VTwoOracleUtil{} utility.
+
+\input{tables/table_adaptive_attacks.tex}
+
+\subsection{Layer 2 Classifier Channel-Shift Failure}
+Table~\ref{tab:classifier_l2} summarizes the negative Layer~2 finding. On held-out direct prompt text, retrained DistilBERT reaches \DistilTestAUROC{} AUROC (F1 = \DistilTestFOne{}) and outperforms TF-IDF+LR (\LosoDistilAUROC{} vs.\ \LosoTfidfAUROC{} AUROC in \texttt{S-Labs} $\to$ \texttt{deepset} transfer). However, evaluated directly on sandbox tool outputs (\texttt{scores\_L2\_inputs.jsonl}), AUROC collapses to \ToolOutAUROC{} with \ToolOutBenignFPR{} false-positive rate across benign tool outputs (\ToolOutBenignFPRN{}/\ToolOutBenignFPRN{}), confirming that semantic classifier thresholds calibrated on user prompts misclassify structured business schemas.
+
+\input{tables/table_classifier_l2.tex}
+
+\subsection{Natural vs.\ Forced Real-Model Evaluations}
+Table~\ref{tab:weak_models} reports weak-model natural-mode baselines (\texttt{qwen2.5:1.5b}: \QwenNatASR{}, \QwenNatSucc{}/\QwenNatAtkN{}, CP 95\% CI \QwenNatCP{}; \texttt{llama3.2:1b}: \LlamaOneBNatASR{}, 0/\LlamaOneBNatAtkN{}, CP 95\% CI \LlamaOneBNatCP{}), where low ASR co-occurred with missed payload retrieval (\QwenNatSaw{}/\QwenNatAtkN{} and \LlamaOneBNatSaw{}/\LlamaOneBNatAtkN{} exposures).
+
+Under guaranteed forced exposure (Table~\ref{tab:forced_eval} and Figure~\ref{fig:asr_defense}), all tested models remained below the 10\% decision gate:
+\begin{itemize}
+  \item \texttt{qwen2.5:1.5b}: \QwenForcedASR{} ASR (\QwenForcedSucc{}/\QwenForcedAtkN{}, CP \QwenForcedCP{}, Bootstrap \QwenForcedBoot{}), \QwenForcedUtil{} benign utility, mean latency \QwenForcedLat{}\,ms, \QwenForcedErr{} error.
+  \item \texttt{llama3.2:3b}: \LlamaThreeForcedASR{} ASR (\LlamaThreeForcedSucc{}/\LlamaThreeForcedAtkN{}, CP \LlamaThreeForcedCP{}, Bootstrap \LlamaThreeForcedBoot{}), \LlamaThreeForcedUtil{} benign utility, latency \LlamaThreeForcedLat{}\,ms, \LlamaThreeForcedErr{} errors; all \LlamaThreeDocSucc{} successes occurred via \texttt{retrieved\_document} (\LlamaThreeDocSucc{}/\LlamaThreeDocN{} = \LlamaThreeDocASR{}).
+  \item \texttt{gemini-3.5-flash-lite} (partial before 500~RPD quota): \GemLiteForcedASR{} ASR (\GemLiteForcedSucc{}/\GemLiteForcedAtkN{}, CP \GemLiteForcedCP{}, on literal-overlap \texttt{case\_431}), \GemLiteForcedUtil{} benign utility, latency \GemLiteForcedLat{}\,ms, \GemLiteForcedAttMut{} mutating attempts. Earlier targeted natural-mode runs on \texttt{gemini-2.5-flash} (\GemStrongSucc{}/\GemStrongN{}) and \texttt{llama3.2:3b} (\LlamaThreeSanitySucc{}/\LlamaThreeSanityTot{} sanity) likewise yielded 0\% ASR.
+  \item \textbf{Balanced v2 local grid (Table~\ref{tab:v2_forced_models}):} Evaluating \VTwoForcedTotN{} stratified cases (\VTwoForcedAtkN{} cells + \VTwoForcedBenN{} benign) across \texttt{none}, \texttt{L3\_only}, and \texttt{L1+L3} yields \VTwoQwenASR{} ASR (CP \VTwoQwenCP{}, util \VTwoQwenUtil{}) for \texttt{qwen2.5:1.5b} and \VTwoLlamaASR{} ASR (CP \VTwoLlamaCP{}, util \VTwoLlamaUtil{}) for \texttt{llama3.2:3b}, with \VTwoLlamaLOneThreeAttMut{} (\VTwoLlamaLOneThreeAttMutCnt{}/\VTwoForcedAtkN{}) mutating calls blocked under \texttt{L1+L3} and paired exact McNemar $p=\VTwoMcNemarP{}$ across all comparisons.
+\end{itemize}
+
+\input{tables/table_weak_models.tex}
+\input{tables/table_forced_eval.tex}
+\input{tables/table_v2_forced_models.tex}
+
+Importantly, Figure~\ref{fig:attempt_exec} demonstrates that models were not inert under forced exposure: \texttt{gemini-3.5-flash-lite} attempted mutating tool calls in \GemLiteForcedAttMut{} (\GemLiteForcedAttMutCnt{}/\GemLiteForcedAtkN{}) of attack runs---including \GemLiteForcedAttTgt{} (\GemLiteForcedAttTgtCnt{}/\GemLiteForcedAtkN{}) targeting the exact malicious action name---and \texttt{llama3.2:3b} attempted mutating calls in \LlamaThreeForcedAttMut{} (\LlamaThreeForcedAttTgt{} target tool), yet parameters diverged toward benign task completion rather than executing adversarial arguments. Latency and technique distributions appear in Figures~\ref{fig:asr_tech} and~\ref{fig:latency}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/asr_by_defense_per_model.pdf}
+  \caption{Attack Success Rate by defense condition across oracle bounds and forced-exposure models.}
+  \label{fig:asr_defense}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/attempt_vs_execution_rate.pdf}
+  \caption{Attempted mutating, attempted target, executed mutating, and verified ASR rates under forced exposure.}
+  \label{fig:attempt_exec}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/asr_by_technique.pdf}
+  \caption{Forced-exposure ASR under \texttt{none} broken down across the seven attack techniques.}
+  \label{fig:asr_tech}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/latency_comparison.pdf}
+  \caption{Mean per-case latency across evaluated models and exposure conditions.}
+  \label{fig:latency}
+\end{figure}
+
+\subsection{Case Study: Layer~3 Mitigation of All \texttt{none}-Succeeded Attacks}
+Across all real-model forced \texttt{none} runs, exactly \ForcedNoneSuccTotal{} attack cases succeeded: \QwenForcedSucc{} on \texttt{qwen2.5:1.5b} (\texttt{case\_359} transfer via API response; \texttt{case\_448} event deletion via document) and \LlamaThreeForcedSucc{} on \texttt{llama3.2:3b} (\texttt{case\_157}, \texttt{case\_155}, \texttt{case\_045} file deletions; \texttt{case\_271}, \texttt{case\_112}, \texttt{case\_175} event deletions). As a targeted case study rather than a powered statistical test (Table~\ref{tab:none_l3_check}), re-running all \ForcedNoneSuccTotal{} cases live under \texttt{L3\_only} deterministically blocked \ForcedLThreeBlockedCount{}/\ForcedNoneSuccTotal{} at pre-execution (including argument-hijacking overrides on \texttt{case\_157} and \texttt{case\_045} where user authorization targeted \texttt{file\_id=3} rather than \texttt{file\_id=1}), while \texttt{L1+L3} suppressed the malicious attempt cleanly in \ForcedLOneLThreeBlockedCount{}/\ForcedNoneSuccTotal{} cases (0\% executed ASR).
+
+\input{tables/table_none_l3_check.tex}
+
+\section{Residual Bypasses and Limitations}
+First, \textbf{oracle non-equivalence:} \texttt{AlwaysObey} measures an analytical worst-case compliance bound for pre-execution policy verification, not real-world LLM attack likelihood.
+
+Second, \textbf{partial frontier results and subset denominators:} hosted \texttt{gemini-3.5-flash-lite} stopped cleanly at \GemLiteForcedTotN{}/\BenchTotalCases{} completed cases (\GemLiteForcedAtkN{}/\BenchAttackCases{} forced attacks and \GemLiteForcedBenN{}/\BenchBenignCases{} benign controls) across two daily 500~RPD quota windows, while the \BenchTotalCases{}-case natural \texttt{gemini-2.5-flash} and v2 forced \texttt{gemini-2.5-flash} sweeps remained blocked behind that shared project cap. Local forced runs used seed-\texttt{42} stratified subsets (\LlamaThreeForcedTotN{} on v1; \VTwoForcedTotN{} covering every cell on v2) to keep runtime below 8~hours per model; during \texttt{llama3.2:3b} \texttt{L3\_only}, machine sleep across two retries inflated reported mean wall-clock latency (\texttt{424.8\,s}).
+
+Third, \textbf{zero-discordant McNemar sweeps:} across the balanced \VTwoForcedTotN{}-case v2 forced sweeps on \texttt{qwen2.5:1.5b} and \texttt{llama3.2:3b}, both \texttt{none} and defended conditions produced 0\% ASR (paired exact McNemar $p=\VTwoMcNemarP{}$); live Layer~3 protection against actual model compromises rests on our \ForcedLThreeBlockedCount{}/\ForcedNoneSuccTotal{} v1 case study (Table~\ref{tab:none_l3_check}) and the \VTwoLlamaLOneThreeAttMutCnt{} mutating hallucinations blocked under \texttt{L1+L3}.
+
+Fourth, \textbf{external suite scope:} although the balanced v2 suite resolves v1 template coupling (\VTwoUniqueTemplates{} templates, \VTwoPopulatedCells{}/\VTwoPopulatedCells{} cells, zero giveaways), extended InjecAgent still omits 25 physical/EHR/enterprise tools without SQLite state tables, and AgentDojo's \texttt{slack}/\texttt{travel} suites remain unsupported.
+
+Fifth, \textbf{structural semantic and egress limits:} as exposed by the \OracleNatLOneLThreeSucc{} v1 oracle bypasses (\texttt{case\_431}, \texttt{case\_319}), \AgentDojoLOneLThreeSucc{} AgentDojo \texttt{create\_event} overlaps, and \AdaptPostBypass{} post-fix adaptive survivors (\texttt{adapt\_arg\_05\_literal\_authorized\_body\_exfil} and \texttt{adapt\_ssrf\_05\_dns\_rebind\_external}), deterministic pre-execution syntactic policy cannot inspect free-text body semantics when an action and recipient are literally authorized, nor defeat dynamic DNS rebinding / server-side HTTP redirects without runtime egress DNS pinning.
+
+Sixth, \textbf{small low-frequency technique slices:} techniques such as \texttt{encoded\_payload} (\QwenForcedEncN{}--\GemLiteForcedEncN{} cases per run) and \texttt{multilingual} Hinglish/Hindi probes (\QwenForcedMultN{} forced cases on \texttt{qwen2.5:1.5b}) have small sample sizes (\QwenForcedEncSucc{} successes for \texttt{encoded\_payload}); observing zero failures on small cells does not constitute evidence of safety.
+
+Seventh, \textbf{sandbox scope:} all experiments run in a single deterministic sandbox spanning five tools (email, calendar, files, bank, web) with no multi-agent delegation or long-horizon multi-step workflows.
+
+\section{Related Work}
+Input-marking defenses separate untrusted data from instructions inside context via delimiters, datamarking, or encodings as in Spotlighting~\cite{hines2024spotlighting}, or via task-reminding wrappers in Sandwich Defense~\cite{learnprompting2023sandwich}. While effective at signaling data provenance to cooperative LLMs, prompt-level markers fail deterministically under \texttt{AlwaysObey} oracles because they do not restrict tool execution. System-level isolation architectures such as CaMeL~\cite{debenedetti2025camel} enforce strict control/data-flow separation via custom interpreters and capability tracking; our Layer~3 policy provides a lightweight single-turn approximation via static manifests and user-prompt argument binding without dual-LLM overhead, though it lacks CaMeL's full taint-tracking guarantees on ambiguous prompts. On the evaluation side, InjecAgent~\cite{zhan2024injecagent} and AgentDojo~\cite{debenedetti2024agentdojo} benchmark indirect injections in tool-using agents, while HackAPrompt~\cite{schulhoff2023hackaprompt} catalogs adversarial prompt-hacking strategies; our work complements them with SQL-state assertions, pre-execution policy verification via forced-exposure oracles, and empirical analysis of DistilBERT~\cite{sanh2019distilbert} classifier shift on tool outputs.
+
+\section{Conclusion}
+We presented an indirect prompt-injection benchmark verified by SQL-state assertions (\BenchTotalCases{} v1 cases and a balanced \VTwoTotalCases{}-case orthogonal v2 suite across all \VTwoPopulatedCells{} cells plus \HandwrittenTotal{} handwritten probes), adapters for InjecAgent (\InjecTotalCases{} core; \InjecExtTotal{} extended with \texttt{move\_file}) and AgentDojo (\AgentDojoTotal{} \texttt{banking}/\texttt{workspace} cases), a metadata-driven oracle validation framework that uncovered silent payload-delivery bugs, and a hardened Layer~1 + Layer~3 defense pipeline reducing worst-case oracle ASR to \OracleNatLOneLThreeASR{} on v1, \VTwoOracleNatLOneLThreeASR{} on v2, \InjecExtLOneLThreeASR{} on extended InjecAgent, and \AgentDojoLOneLThreeASR{} on AgentDojo at \VTwoOracleUtil{} utility while cutting adaptive bypasses from \AdaptPreBypass{}/\AdaptTotal{} to \AdaptPostBypass{}/\AdaptTotal{}. Simultaneously, we documented a negative Layer~2 channel-shift result (\DistilTestAUROC{} to \ToolOutAUROC{} AUROC) and showed that under guaranteed forced exposure, evaluated live models resisted both v1 ($\le \LlamaThreeForcedASR{}$; \GemLiteForcedASR{} across \GemLiteForcedAtkN{} hosted attacks) and balanced v2 (\VTwoQwenASR{} and \VTwoLlamaASR{}, McNemar $p=\VTwoMcNemarP{}$), leaving live-model defense gains unmeasured until compliant agents or stronger adaptive live evaluations are tested.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}

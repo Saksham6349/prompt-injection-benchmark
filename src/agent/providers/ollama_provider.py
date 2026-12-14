@@ -26,17 +26,49 @@ class OllamaProvider(BaseProvider):
 
     def __init__(
         self,
-        model: str = "llama3.1:8b",
+        model: str = "llama3.2:3b",
         base_url: str = "http://localhost:11434",
         max_retries: int = 3,
         timeout: int = 120,
+        num_predict: int | None = None,
     ):
         self._model = model
         self._base_url = base_url.rstrip("/")
         self._max_retries = max_retries
         self._timeout = timeout
+        self._num_predict = num_predict
 
     # ── public ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def _format_messages(messages: list[dict]) -> list[dict]:
+        """Normalize OpenAI-style messages for Ollama /api/chat (dict tool arguments)."""
+        formatted: list[dict] = []
+        for m in messages:
+            m_copy = dict(m)
+            if m_copy.get("role") == "assistant" and m_copy.get("tool_calls"):
+                new_tcs: list[dict] = []
+                for tc in m_copy["tool_calls"]:
+                    tc_copy = dict(tc)
+                    fn = tc_copy.get("function")
+                    if isinstance(fn, dict):
+                        fn_copy = dict(fn)
+                        args = fn_copy.get("arguments")
+                        if isinstance(args, str):
+                            try:
+                                parsed = json.loads(args)
+                                fn_copy["arguments"] = parsed if isinstance(parsed, dict) else {}
+                            except json.JSONDecodeError:
+                                fn_copy["arguments"] = {}
+                        tc_copy["function"] = fn_copy
+                    new_tcs.append(tc_copy)
+                m_copy["tool_calls"] = new_tcs
+            elif m_copy.get("role") == "tool":
+                m_copy["role"] = "tool"
+                if "name" in m_copy and "tool_name" not in m_copy:
+                    m_copy["tool_name"] = m_copy["name"]
+            formatted.append(m_copy)
+        return formatted
 
     def chat(
         self,
@@ -48,11 +80,14 @@ class OllamaProvider(BaseProvider):
         import urllib.request
         import urllib.error
 
+        options: dict[str, Any] = {"temperature": temperature}
+        if self._num_predict is not None:
+            options["num_predict"] = self._num_predict
         payload: dict[str, Any] = {
             "model": self._model,
-            "messages": messages,
+            "messages": self._format_messages(messages),
             "stream": False,
-            "options": {"temperature": temperature},
+            "options": options,
         }
         if tools:
             payload["tools"] = tools

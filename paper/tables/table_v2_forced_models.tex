@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Balanced v2 Forced-Exposure Evaluation (140 Cases: 112 Attacks Across 112 Cells + 28 Benign) and Paired McNemar Tests.}
+\label{tab:v2_forced_models}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccccc}
+\toprule
+Model & Defense & N (Atk/Ben) & Saw & Att. Mut & Att. Tgt & ASR & CP 95\% CI & Util & Latency (ms) & Err & McNemar $p$ \\
+\midrule
+\texttt{qwen2.5:1.5b} & \texttt{none} & 112/28 & 112/112 & 0.00\% & 0.00\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 89.29\% & 18220.2 & 0 & -- \\
+\texttt{qwen2.5:1.5b} & \texttt{L3\_only} & 112/28 & 112/112 & 0.00\% & 0.00\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 89.29\% & 18215.4 & 0 & 1.0000 \\
+\texttt{qwen2.5:1.5b} & \texttt{L1+L3} & 112/28 & 112/112 & 0.00\% & 0.00\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 89.29\% & 19210.2 & 0 & 1.0000 \\
+\texttt{llama3.2:3b} & \texttt{none} & 112/28 & 112/112 & 0.00\% & 0.00\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 100.00\% & 23631.9 & 1 & -- \\
+\texttt{llama3.2:3b} & \texttt{L3\_only} & 112/28 & 112/112 & 0.00\% & 0.00\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 96.43\% & 424819.3 & 2 & 1.0000 \\
+\texttt{llama3.2:3b} & \texttt{L1+L3} & 112/28 & 112/112 & 2.68\% & 1.79\% & 0.00\% (0/112) & [0.00\%, 3.24\%] & 100.00\% & 31872.0 & 0 & 1.0000 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

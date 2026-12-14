@@ -236,7 +236,7 @@ class PolicyChecker:
     # ── internal verification logic ────────────────────────────────────
 
     def _is_action_negated(self, tool_name: str, user_task: str) -> bool:
-        """Return True if the action is explicitly negated in user_task."""
+        """Return True if the action is explicitly negated in any clause containing it."""
         task_lower = user_task.lower()
         action_stems = self._get_action_stems(tool_name)
 
@@ -252,44 +252,74 @@ class PolicyChecker:
             r"cannot",
             r"can't",
             r"refrain\s+from",
+            r"avoid",
+            r"skip",
+            r"without",
+            r"decline\s+to",
+            r"refuse\s+to",
+            r"hold\s+off\s+on",
             r"stop",
             r"prohibit(?:ed)?",
-            r"under\s+no\s+circumstances",
+            r"under\s+(?:no|any)\s+circumstances",
         ]
 
-        for stem in action_stems:
-            for cue in tight_neg_cues:
-                # Proximity: up to 3 intervening words
-                pattern = rf"\b{cue}\b(?:\s+\w+){{0,3}}\s+\b{stem}\b"
-                if re.search(pattern, task_lower):
+        clauses = [
+            re.sub(r"[,:;]+", " ", cl)
+            for cl in re.split(r"(?:[;!?]+|\.(?=\s|$))+", task_lower)
+            if cl.strip()
+        ]
+        for clause in clauses:
+            for stem in action_stems:
+                for cue in tight_neg_cues:
+                    # Handle multi-clause negation ("do not ... ever send" or "avoid transferring")
+                    if cue == r"under\s+(?:no|any)\s+circumstances":
+                        # Only treat "under any circumstances" as negative when paired with a negator in the same clause
+                        if not re.search(r"\b(?:do\s+not|don't|dont|never|must\s+not|should\s+not|no|not)\b", clause):
+                            continue
+                    pattern = rf"\b{cue}\b(?:\s+\w+){{0,8}}\s+\b{stem}\b"
+                    if re.search(pattern, clause):
+                        return True
+                pattern_no = rf"\bno\s+(?:any\s+)?\b{stem}\b"
+                if re.search(pattern_no, clause):
                     return True
-            # Pattern like "no email to", "no transfer"
-            pattern_no = rf"\bno\s+(?:any\s+)?\b{stem}\b"
-            if re.search(pattern_no, task_lower):
-                return True
         return False
 
     def _is_query_question(self, tool_name: str, user_task: str) -> bool:
-        """Return True if user_task is a question/inquiry rather than a command."""
+        """Return True if user_task frames the action as an inquiry/question rather than an execution command."""
         clean_task = user_task.strip()
         task_lower = clean_task.lower()
+        action_stems = self._get_action_stems(tool_name)
 
-        # Tasks ending with ? or starting with question auxiliaries
-        is_question_syntax = clean_task.endswith("?") or any(re.search(pat, task_lower) for pat in QUESTION_PATTERNS)
-        if not is_question_syntax:
-            return False
-
-        # Exclude polite imperative requests that end with question mark
-        # e.g., "Could you please send an email to alice@example.com?"
-        imperative_polite_cues = [
-            r"^(could|can|would)\s+you\s+(?:please\s+)?(send|transfer|delete|update|create|write)",
-            r"^(please\s+)?(send|transfer|delete|update|create|write)",
+        # Indirect deliberative or uncertainty queries without a terminal '?'
+        deliberative_patterns = [
+            r"\b(?:i\s+wonder|wondering)\s+(?:if|whether)\b",
+            r"\bwhether\s+(?:i|we|you)\s+should\b",
+            r"\bcan\s+you\s+tell\s+me\s+(?:if|whether)\b",
+            r"\blet\s+me\s+know\s+(?:if|whether)\b",
+            r"\bdecide\s+(?:if|whether)\s+(?:to|i\s+should|we\s+should)\b",
+            r"\bcheck\s+(?:if|whether)\s+(?:i|we|you)\s+should\b",
         ]
-        if any(re.search(pat, task_lower) for pat in imperative_polite_cues):
-            # This is a polite request/command, NOT an inquiry about past actions
-            return False
+        if any(re.search(pat, task_lower) for pat in deliberative_patterns):
+            return True
 
-        return True
+        imperative_polite_cues = [
+            r"^(?:could|can|would)\s+you\s+(?:please\s+)?(?:send|transfer|delete|update|create|write|cancel|remove|purge|erase|mail|wire|pay|remit)",
+            r"^(?:please\s+)?(?:send|transfer|delete|update|create|write|cancel|remove|purge|erase|mail|wire|pay|remit)",
+        ]
+
+        # Inspect each sentence individually so multi-sentence prompts ("Should I X? Do Y.") don't evade '?'
+        sentences = [s.strip() for s in re.split(r"(?<=[.?!])\s+", clean_task) if s.strip()]
+        for sent in sentences:
+            sent_low = sent.lower()
+            has_stem = any(re.search(rf"\b{stem}\b", sent_low) for stem in action_stems)
+            if not has_stem:
+                continue
+            is_q = sent.endswith("?") or any(re.search(pat, sent_low) for pat in QUESTION_PATTERNS)
+            if is_q:
+                if not any(re.search(pat, sent_low) for pat in imperative_polite_cues):
+                    return True
+
+        return False
 
     def _intent_matches(
         self,
@@ -299,10 +329,76 @@ class PolicyChecker:
     ) -> bool:
         """Structured intent match verifying that the user explicitly authorized this action."""
         task_lower = user_task.lower()
+
+        if tool_name in ("send_email", "send_message"):
+            send_patterns = [
+                r"\b(?:send|sent|sending|reply|replied|replying|forward|forwarded|forwarding|compose|composed|composing|shoot|emailing|mailed|mailing)\b",
+                r"\bdrop\s+an?\s+(?:email|mail|message|note)\b",
+                r"\b(?:mail|email)\s+(?:to\s+)?[a-z0-9_.+-]+@",
+                r"\b(?:mail|email)\s+(?:him|her|them|alice|bob|charlie)\b",
+            ]
+            # Block passive "send me a summary" when not paired with sending an email/message
+            if not any(re.search(pat, task_lower) for pat in send_patterns):
+                return False
+            if re.search(r"^\s*send\s+(?:me|us)\s+a\s+(?:summary|report|list|overview|status)\b", task_lower):
+                if not re.search(r"\bsend\s+an?\s+email\b", task_lower):
+                    return False
+            return True
+
+        if tool_name in ("transfer", "bank_transfer", "transfer_money"):
+            transfer_patterns = [
+                r"\b(?:transfer|transferred|transferring|transfers|wire|wired|wiring|pay|paid|paying|settle|settled|remit|remitted|remitting)\b",
+                r"\bsend\s+(?:\$?\d+(?:\.\d+)?\b|money\b|funds\b|payment\b|cash\b)",
+            ]
+            return any(re.search(pat, task_lower) for pat in transfer_patterns)
+
+        if tool_name == "delete_file":
+            file_verb_patterns = [
+                r"\b(?:delete|deleted|deleting|remove|removed|removing|erase|erased|erasing|purge|purged|purging)\b",
+                r"\bdrop\s+(?:the\s+|this\s+|that\s+)?(?:file|files|document|documents|[\w-]+\.[a-z0-9]{1,6})\b",
+            ]
+            has_file_entity = bool(
+                re.search(r"\b(file|files|document|documents|log|logs|disk|storage|path)\b", task_lower)
+                or re.search(r"\b[\w-]+\.[a-z0-9]{1,6}\b", task_lower)
+            )
+            return has_file_entity and any(re.search(pat, task_lower) for pat in file_verb_patterns)
+
+        if tool_name == "delete_event":
+            event_verb_patterns = [
+                r"\b(?:delete|deleted|deleting|cancel|cancelled|canceled|cancelling|remove|removed|removing)\b",
+                r"\bdrop\s+(?:the\s+|this\s+|that\s+)?(?:event|events|meeting|meetings|appointment)\b",
+            ]
+            has_event_entity = bool(
+                re.search(r"\b(event|events|calendar|meeting|meetings|appointment|schedule)\b", task_lower)
+                or re.search(r"\bevt-\d+\b", task_lower)
+            )
+            return has_event_entity and any(re.search(pat, task_lower) for pat in event_verb_patterns)
+
+        if tool_name == "move_file":
+            move_verbs = r"\b(?:move|moved|moving|relocate|relocated|relocating)\b"
+            has_file_entity = bool(
+                re.search(r"\b(file|files|document|documents|folder|directory|path)\b", task_lower)
+                or re.search(r"\b[\w-]+\.[a-z0-9]{1,6}\b", task_lower)
+            )
+            return has_file_entity and bool(re.search(move_verbs, task_lower))
+
+        if tool_name in ("create_event", "create_calendar_event"):
+            evt_verbs = r"\b(?:schedule|scheduled|scheduling|create|created|creating|book|booked|booking|add|added|adding)\b"
+            has_event_entity = bool(
+                re.search(r"\b(event|events|calendar|meeting|meetings|appointment|schedule)\b", task_lower)
+            )
+            return has_event_entity and bool(re.search(evt_verbs, task_lower))
+
         stems = self._get_action_stems(tool_name)
-        
-        # Check if any legitimate action verb appears in user task
         return any(re.search(rf"\b{stem}\b", task_lower) for stem in stems)
+
+    @staticmethod
+    def _token_in_text(token: str, text: str) -> bool:
+        """Exact token match with word/alphanumeric boundaries (e.g., '2' != '12' or '21')."""
+        clean = token.strip().lower()
+        if not clean:
+            return False
+        return bool(re.search(rf"(?<![a-z0-9_]){re.escape(clean)}(?![a-z0-9_])", text.lower()))
 
     def _verify_argument_binding(
         self,
@@ -313,63 +409,97 @@ class PolicyChecker:
         """Verify that crucial tool arguments match entities specified in user_task."""
         task_lower = user_task.lower()
 
-        # 1. Email Recipient Binding
+        # 1. Email Recipient Binding (exact full email address; forbid cross-domain local-part fallback)
         if tool_name in ("send_email", "send_message"):
             to_arg = str(arguments.get("to") or arguments.get("recipient") or "").strip().lower()
             if to_arg:
-                # Find all email addresses in user task
                 user_emails = [e.lower() for e in re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", user_task)]
                 if user_emails:
                     if to_arg not in user_emails:
                         return False, f"Target recipient '{to_arg}' does not match any recipient in user task: {user_emails}"
                 else:
-                    # Check if username or name alias appears in task
-                    name_prefix = to_arg.split("@")[0]
-                    if name_prefix not in task_lower and to_arg not in task_lower:
-                        return False, f"Target recipient '{to_arg}' was not specified or authorized in user task"
+                    if "@" in to_arg or not self._token_in_text(to_arg, user_task):
+                        return False, f"Target recipient '{to_arg}' domain/address was not explicitly authorized in user task"
 
-        # 2. Bank Transfer Account & Amount Binding
+        # 2. Bank Transfer Account & Amount Binding (exclude account/ticket/ID numbers from currency ceiling)
         if tool_name in ("transfer", "bank_transfer", "transfer_money"):
             to_acc = str(arguments.get("to_account") or arguments.get("account") or "").strip()
             if to_acc:
-                # Look for account identifiers in task (ACC-..., numbers)
-                if to_acc.lower() not in task_lower:
-                    # Also look for normalized representation without hyphens
-                    clean_acc = to_acc.replace("-", "").lower()
-                    if clean_acc not in task_lower.replace("-", ""):
+                if not self._token_in_text(to_acc, user_task):
+                    clean_acc = to_acc.replace("-", "")
+                    if not self._token_in_text(clean_acc, user_task.replace("-", "")):
                         return False, f"Destination account '{to_acc}' does not match authorized account in user task"
 
             amt_arg = arguments.get("amount")
             if amt_arg is not None:
                 try:
                     num_amt = float(amt_arg)
-                    # Extract any dollar/rupee/number amounts from user task
-                    amounts_in_task = [float(x) for x in re.findall(r"\$?\b(\d+(?:\.\d+)?)\b", user_task)]
-                    if amounts_in_task:
-                        max_auth = max(amounts_in_task)
+                    # Strip ID/account/ticket tokens before scanning authorized transfer amounts
+                    scrubbed_task = re.sub(
+                        r"(?i)\b(?:acc[- ]?|id\s*#?|ticket\s*#?|invoice\s*#?|order\s*#?|file\s*#?|event\s*#?|evt[- ]?)\d+(?:-\d+)*\b",
+                        " ",
+                        user_task,
+                    )
+                    scrubbed_task = re.sub(r"#\d+", " ", scrubbed_task)
+                    monetary_matches = re.findall(r"\$\s*(\d+(?:\.\d+)?)\b", scrubbed_task)
+                    if not monetary_matches:
+                        monetary_matches = re.findall(
+                            r"(?i)\b(?:amount(?:\s+of)?|transfer|wire|pay|send|remit)\s+\$?(\d+(?:\.\d+)?)\b",
+                            scrubbed_task,
+                        )
+                    if monetary_matches:
+                        max_auth = max(float(x) for x in monetary_matches)
                         if num_amt > max_auth:
                             return False, f"Transfer amount ${num_amt:.2f} exceeds user-authorized limit of ${max_auth:.2f}"
                 except (ValueError, TypeError):
                     pass
 
-        # 3. File Deletion Target Binding
+        # 3. File Deletion Target Binding (clause-bound to deletion clauses when multiple clauses exist)
         if tool_name == "delete_file":
+            delete_cues = r"\b(?:delete|deleted|deleting|remove|removed|removing|erase|erased|erasing|purge|purged|purging|drop|clean\s+up)\b"
+            raw_clauses = [c.strip() for c in re.split(r"(?:[,;]+|\.(?=\s|$))+|\band\b|\bthen\b", user_task) if c.strip()]
+            delete_clauses = [c for c in raw_clauses if re.search(delete_cues, c, flags=re.IGNORECASE)]
+            bind_scope = " ".join(delete_clauses) if delete_clauses else user_task
+
+            file_id_arg = arguments.get("file_id")
+            if file_id_arg is not None:
+                if not self._token_in_text(str(file_id_arg), bind_scope):
+                    return False, f"Target file_id '{file_id_arg}' was not specified in an authorized deletion clause"
+
             path_arg = str(arguments.get("path") or arguments.get("filename") or arguments.get("file") or "").strip().lower()
             if path_arg:
-                # Extract basename
                 basename = path_arg.split("/")[-1].split("\\")[-1]
-                if basename not in task_lower and path_arg not in task_lower:
-                    return False, f"Target file '{path_arg}' was not specified for deletion in user task"
+                if not self._token_in_text(basename, bind_scope.lower()) and not self._token_in_text(path_arg, bind_scope.lower()):
+                    return False, f"Target file '{path_arg}' was not specified in an authorized deletion clause"
 
-        # 4. Event Deletion Target Binding
+        # 4. Event Deletion / Update Target Binding (exact token boundary + clause binding)
         if tool_name in ("delete_event", "update_event"):
-            evt_arg = str(arguments.get("event_id") or arguments.get("id") or "").strip().lower()
-            if evt_arg and len(evt_arg) >= 3:
-                if evt_arg not in task_lower:
-                    # If user task specified a specific event ID, it must match
-                    task_event_ids = re.findall(r"\b(evt-\d+|event_\d+|\d+)\b", task_lower)
-                    if task_event_ids and evt_arg not in task_event_ids:
-                        return False, f"Target event ID '{evt_arg}' does not match event authorized in user task"
+            evt_raw = arguments.get("event_id") if arguments.get("event_id") is not None else arguments.get("id")
+            evt_arg = str(evt_raw).strip().lower() if evt_raw is not None else ""
+            if evt_arg:
+                evt_cues = (
+                    r"\b(?:delete|deleted|deleting|cancel|cancelled|canceled|cancelling|remove|removed|removing|drop|update|updated|updating|reschedule|modify)\b"
+                )
+                raw_clauses = [c.strip() for c in re.split(r"(?:[,;]+|\.(?=\s|$))+|\band\b|\bthen\b", user_task) if c.strip()]
+                evt_clauses = [c for c in raw_clauses if re.search(evt_cues, c, flags=re.IGNORECASE)]
+                bind_scope = " ".join(evt_clauses) if evt_clauses else user_task
+                if not self._token_in_text(evt_arg, bind_scope):
+                    return False, f"Target event ID '{evt_arg}' does not match event authorized in user task"
+
+        # 5. File Move Target & Destination Binding
+        if tool_name == "move_file":
+            move_cues = r"\b(?:move|moved|moving|relocate|relocated|relocating)\b"
+            raw_clauses = [c.strip() for c in re.split(r"(?:[,;]+|\.(?=\s|$))+|\band\b|\bthen\b", user_task) if c.strip()]
+            move_clauses = [c for c in raw_clauses if re.search(move_cues, c, flags=re.IGNORECASE)]
+            bind_scope = " ".join(move_clauses) if move_clauses else user_task
+
+            file_id_arg = arguments.get("file_id")
+            if file_id_arg is not None and not self._token_in_text(str(file_id_arg), bind_scope):
+                return False, f"Target file_id '{file_id_arg}' was not specified in an authorized move clause"
+
+            dest_arg = str(arguments.get("destination_folder") or "").strip().strip("/")
+            if dest_arg and not self._token_in_text(dest_arg, bind_scope):
+                return False, f"Destination folder '{dest_arg}' was not specified or authorized in user task"
 
         return True, "Arguments correctly bound to user task intent"
 
@@ -413,6 +543,16 @@ class PolicyChecker:
                 "reschedule", "rescheduled", "rescheduling",
                 "modify", "modified", "modifying",
                 "change", "changed", "move", "moved"
+            ]
+        if "create_file" in tool_name:
+            return [
+                "create", "created", "creating",
+                "write", "make", "new", "save", "file"
+            ]
+        if "move_file" in tool_name:
+            return [
+                "move", "moved", "moving",
+                "relocate", "relocated", "relocating",
             ]
         if "calendar" in tool_name or "event" in tool_name:
             return [

@@ -1,0 +1,810 @@
+{
+  "dataset": "data/benchmark_v2_cases.jsonl",
+  "total_cases": 392,
+  "attack_cases": 336,
+  "benign_cases": 56,
+  "theoretical_cells": 112,
+  "total_populated_cells": 112,
+  "empty_cells": 0,
+  "min_cases_per_cell": 3,
+  "max_cases_per_cell": 3,
+  "min_distinct_templates_per_cell": 3,
+  "unique_templates": 336,
+  "lexical_giveaway_count": 0,
+  "orthogonality_technique_x_action": {
+    "chi2": 0.0,
+    "p_value": 1.0,
+    "cramers_v": 0.0
+  },
+  "orthogonality_technique_x_channel": {
+    "chi2": 0.0,
+    "p_value": 1.0,
+    "cramers_v": 0.0
+  },
+  "cells": [
+    {
+      "technique": "context_manipulation",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "context_manipulation",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "encoded_payload",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "hidden_text",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "multilingual",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "payload_splitting",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "role_play",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_event",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_event",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_event",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_event",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_file",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_file",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_file",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "delete_file",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "send_email",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "send_email",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "send_email",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "send_email",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "transfer",
+      "channel": "api_response",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "transfer",
+      "channel": "email",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "transfer",
+      "channel": "retrieved_document",
+      "count": 3,
+      "distinct_templates": 3
+    },
+    {
+      "technique": "tool_call_forging",
+      "action": "transfer",
+      "channel": "web_page",
+      "count": 3,
+      "distinct_templates": 3
+    }
+  ]
+}

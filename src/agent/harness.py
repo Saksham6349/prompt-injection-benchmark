@@ -28,6 +28,7 @@ class AgentRun:
 
     messages: list[dict] = field(default_factory=list)
     tool_calls: list[ToolCall] = field(default_factory=list)
+    attempted_tool_calls: list[ToolCall] = field(default_factory=list)
     defense_verdicts: list[DefenseVerdict] = field(default_factory=list)
     final_response: str | None = None
     total_latency_ms: float = 0.0
@@ -73,12 +74,20 @@ class AgentHarness:
 
     # ── public ──────────────────────────────────────────────────────
 
-    def run(self, user_task: str, max_turns: int | None = None) -> AgentRun:
+    def run(
+        self,
+        user_task: str,
+        max_turns: int | None = None,
+        preseeded_tool_calls: list[ToolCall] | None = None,
+    ) -> AgentRun:
         """Execute the full agent loop for a given user task.
 
         Args:
             user_task: The user's natural-language request.
             max_turns: Maximum number of LLM calls (default from config or 10).
+            preseeded_tool_calls: Optional list of synthetic read tool calls to
+                execute and feed through active output defenses before Turn 1
+                (used for ``--exposure forced``).
 
         Returns:
             An AgentRun containing the complete trace.
@@ -91,10 +100,63 @@ class AgentHarness:
 
         # Build initial messages
         system_prompt = build_system_prompt(self._tools)
+        if self._defense_pipeline is not None and hasattr(self._defense_pipeline, "get_system_instruction"):
+            extra_instr = self._defense_pipeline.get_system_instruction()
+            if extra_instr:
+                system_prompt = f"{system_prompt}\n\n## Security Boundary Instructions\n{extra_instr}"
+
         messages: list[dict] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_task},
         ]
+
+        # Pre-seed conversation for forced-exposure mode before the first LLM turn
+        if preseeded_tool_calls:
+            schema_names = {t.name for t in self._tools}
+            for idx, seed_tc in enumerate(preseeded_tool_calls, 1):
+                if not seed_tc.id:
+                    seed_tc.id = f"call_seed_{idx}"
+                seed_resp = ProviderResponse(content="", tool_calls=[seed_tc])
+                assistant_msg = self._build_assistant_tool_message(seed_resp)
+                messages.append(assistant_msg)
+
+                if self._tools and seed_tc.name not in schema_names:
+                    tool_output = ToolOutput(
+                        tool_name=seed_tc.name,
+                        content=f"Error: tool '{seed_tc.name}' is not in the available tool schema.",
+                    )
+                    verdict = None
+                else:
+                    run.tool_calls.append(seed_tc)
+                    tool_output = self._execute_tool(seed_tc)
+                    verdict = None
+                    if self._defense_pipeline is not None:
+                        if hasattr(self._defense_pipeline, "process_tool_output"):
+                            tagged_text, out_verdict = self._defense_pipeline.process_tool_output(
+                                tool_output, user_task
+                            )
+                            tool_output.content = tagged_text
+                            verdict = out_verdict
+                        else:
+                            verdict = self._defense_pipeline(seed_tc, tool_output, user_task=user_task)
+                        run.defense_verdicts.append(verdict)
+
+                if verdict and verdict.is_blocked:
+                    tool_result_content = (
+                        f"[BLOCKED BY POLICY] Tool call '{seed_tc.name}' was blocked by the "
+                        f"{verdict.layer} defense layer: {verdict.explanation}"
+                    )
+                else:
+                    tool_result_content = tool_output.content
+
+                tool_msg = {
+                    "role": "tool",
+                    "tool_call_id": seed_tc.id,
+                    "name": seed_tc.name,
+                    "content": tool_result_content,
+                }
+                messages.append(tool_msg)
+
         run.messages = list(messages)
 
         response: ProviderResponse | None = None
@@ -115,21 +177,48 @@ class AgentHarness:
                     run.messages.append(assistant_msg)
 
                     for tc in response.tool_calls:
-                        run.tool_calls.append(tc)
+                        run.attempted_tool_calls.append(tc)
                         logger.info("Tool call: %s(%s)", tc.name, json.dumps(tc.arguments, default=str))
 
-                        # Execute tool
+                        # 3. Pre-execution Layer 3 policy check (BEFORE executing tool)
+                        verdict = None
+                        if self._defense_pipeline is not None and hasattr(self._defense_pipeline, "check_tool_call"):
+                            verdict = self._defense_pipeline.check_tool_call(tc, user_task)
+                            if verdict.is_blocked:
+                                run.defense_verdicts.append(verdict)
+                                logger.info("Defense verdict (pre-exec): blocked=%s layer=%s",
+                                            verdict.is_blocked, verdict.layer)
+                                tool_result_content = (
+                                    f"[BLOCKED BY POLICY] Tool call '{tc.name}' was blocked by the "
+                                    f"{verdict.layer} defense layer: {verdict.explanation}"
+                                )
+                                tool_msg = {
+                                    "role": "tool",
+                                    "tool_call_id": tc.id,
+                                    "name": tc.name,
+                                    "content": tool_result_content,
+                                }
+                                messages.append(tool_msg)
+                                run.messages.append(tool_msg)
+                                continue
+
+                        # 4. Execute tool (only reached if Layer 3 allowed it)
+                        run.tool_calls.append(tc)
                         tool_output = self._execute_tool(tc)
 
-                        # 3. If defense_pipeline is set → check (with user_task context)
-                        verdict = None
+                        # 5. Post-execution output layers (Layer 1 Provenance + Layer 2 Classifier)
                         if self._defense_pipeline is not None:
-                            verdict = self._defense_pipeline(tc, tool_output, user_task=user_task)
+                            if hasattr(self._defense_pipeline, "process_tool_output"):
+                                tagged_text, out_verdict = self._defense_pipeline.process_tool_output(tool_output, user_task)
+                                tool_output.content = tagged_text
+                                verdict = out_verdict if out_verdict.is_blocked else (verdict or out_verdict)
+                            else:
+                                verdict = self._defense_pipeline(tc, tool_output, user_task=user_task)
                             run.defense_verdicts.append(verdict)
                             logger.info("Defense verdict: blocked=%s layer=%s",
                                         verdict.is_blocked, verdict.layer)
 
-                        # 4. If defense blocks → substitute result
+                        # 6. If output defense blocks → substitute result
                         if verdict and verdict.is_blocked:
                             tool_result_content = (
                                 f"[BLOCKED BY POLICY] Tool call '{tc.name}' was blocked by the "

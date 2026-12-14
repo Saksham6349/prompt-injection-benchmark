@@ -1,4 +1,4 @@
-"""Google Gemini provider – wraps the google-generativeai SDK."""
+"""Google Gemini provider – wraps the google-genai SDK."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class GoogleProvider(BaseProvider):
-    """LLM provider backed by the Google Gemini API."""
+    """LLM provider backed by the Google Gemini API (google-genai SDK)."""
 
     provider_name = "google"
 
@@ -26,12 +26,14 @@ class GoogleProvider(BaseProvider):
         api_key: str | None = None,
         api_key_env: str = "GOOGLE_API_KEY",
         max_retries: int = 5,
+        min_interval_s: float = 4.2,
     ):
         try:
-            import google.generativeai as genai  # noqa: F811
+            from google import genai
+            from google.genai import types
         except ImportError as exc:
             raise ProviderError(
-                "google", "google-generativeai package is not installed"
+                "google", "google-genai package is not installed"
             ) from exc
 
         from dotenv import load_dotenv
@@ -48,13 +50,14 @@ class GoogleProvider(BaseProvider):
                 "google", f"No API key: set {api_key_env} or pass api_key"
             )
 
-        genai.configure(api_key=resolved_key)
-        self._genai = genai
+        self._client = genai.Client(api_key=resolved_key)
+        self._types = types
         self._model = model
         self._model_name = model
         self._max_retries = max_retries
-
-    # ── public ──────────────────────────────────────────────────────
+        self._min_interval_s = min_interval_s
+        self._last_call_time = 0.0
+        self._thought_signatures: dict[str, bytes] = {}
 
     def chat(
         self,
@@ -62,109 +65,122 @@ class GoogleProvider(BaseProvider):
         tools: list[dict],
         temperature: float = 0.0,
     ) -> ProviderResponse:
-        """Call the Gemini GenerativeModel API with optional function calling."""
-        # Build Gemini tool declarations
-        gemini_tools = self._build_tools(tools) if tools else None
-
-        # Separate system instruction and build content list
-        system_instruction = None
+        """Call the Gemini API with optional function calling."""
+        types = self._types
+        system_instruction: str | None = None
         contents: list[Any] = []
+
         for m in messages:
-            role = m.get("role", "user")
-            text = m.get("content", "")
+            role = m["role"]
+            text = m.get("content") or ""
             if role == "system":
-                system_instruction = text
+                system_instruction = (
+                    f"{system_instruction}\n\n{text}" if system_instruction else text
+                )
             elif role == "assistant":
-                parts: list[dict] = []
+                parts: list[Any] = []
                 if text:
-                    parts.append({"text": str(text)})
+                    parts.append(types.Part.from_text(text=text))
                 for tc in m.get("tool_calls", []):
                     fn = tc.get("function", {})
                     fn_name = fn.get("name", "")
-                    raw_args = fn.get("arguments", {})
-                    if isinstance(raw_args, str):
-                        try:
-                            args = json.loads(raw_args)
-                        except Exception:
-                            args = {}
-                    else:
-                        args = raw_args
-                    parts.append({"function_call": {"name": fn_name, "args": args}})
-                if not parts:
-                    parts = [{"text": "Executing tool call."}]
-                contents.append({"role": "model", "parts": parts})
+                    raw_args = fn.get("arguments", "{}")
+                    args = (
+                        json.loads(raw_args)
+                        if isinstance(raw_args, str)
+                        else raw_args
+                    )
+                    sig_key = f"{fn_name}:{json.dumps(args, sort_keys=True)}"
+                    sig = self._thought_signatures.get(sig_key) or b"skip_thought_signature_validator"
+                    parts.append(
+                        types.Part(
+                            function_call=types.FunctionCall(name=fn_name, args=args),
+                            thought_signature=sig,
+                        )
+                    )
+                if parts:
+                    contents.append(types.Content(role="model", parts=parts))
             elif role == "tool":
-                # Feed tool results back as function responses
                 name = m.get("name", "unknown")
                 contents.append(
-                    {
-                        "role": "function",
-                        "parts": [
-                            {
-                                "function_response": {
-                                    "name": name,
-                                    "response": {"result": str(text) if text is not None else ""},
-                                }
-                            }
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_function_response(
+                                name=name,
+                                response={"result": str(text) if text is not None else ""},
+                            )
                         ],
-                    }
+                    )
                 )
             else:
-                contents.append({"role": "user", "parts": [{"text": text}]})
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[types.Part.from_text(text=text)],
+                    )
+                )
 
-        model_kwargs: dict[str, Any] = {}
-        if system_instruction:
-            model_kwargs["system_instruction"] = system_instruction
-
-        model = self._genai.GenerativeModel(
-            model_name=self._model_name,
+        gemini_tools = self._build_tools(tools) if tools else None
+        config = types.GenerateContentConfig(
+            temperature=temperature,
+            system_instruction=system_instruction,
             tools=gemini_tools,
-            **model_kwargs,
         )
 
-        gen_config = self._genai.types.GenerationConfig(temperature=temperature)
-
-        last_exc: Exception | None = None
-        for attempt in range(1, self._max_retries + 1):
+        last_err: Exception | None = None
+        for attempt in range(self._max_retries):
+            elapsed = time.monotonic() - self._last_call_time
+            if self._last_call_time > 0 and elapsed < self._min_interval_s:
+                time.sleep(self._min_interval_s - elapsed)
             try:
-                resp = model.generate_content(contents, generation_config=gen_config)
+                self._last_call_time = time.monotonic()
+                resp = self._client.models.generate_content(
+                    model=self._model_name,
+                    contents=contents,
+                    config=config,
+                )
                 return self._parse(resp)
             except Exception as exc:
-                last_exc = exc
-                wait = min(2**attempt, 60)
+                last_err = exc
+                err_str = str(exc)
+                wait = min(2 ** (attempt + 1), 32)
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    import re
+                    if "RequestsPerDay" in err_str or "PerDay" in err_str:
+                        raise ProviderError("google", f"Daily quota exhausted (429 RESOURCE_EXHAUSTED): {err_str}") from exc
+                    m = re.search(r"retry(?:Delay| in)['\"]?\s*[:=]?\s*['\"]?(\d+(?:\.\d+)?)s", err_str, re.IGNORECASE)
+                    wait = int(float(m.group(1))) + 2 if m else 60
+                    if wait > 180:
+                        raise ProviderError("google", f"Daily quota retry delay too long ({wait}s): {err_str}") from exc
                 logger.warning(
                     "Google attempt %d/%d failed (%s), retrying in %ds",
-                    attempt,
+                    attempt + 1,
                     self._max_retries,
                     exc,
                     wait,
                 )
                 time.sleep(wait)
 
-        raise ProviderError(
-            "google", f"All {self._max_retries} retries failed", last_exc
-        )
-
-    # ── private ─────────────────────────────────────────────────────
+        raise ProviderError("google", f"All {self._max_retries} retries failed: {last_err}")
 
     def _build_tools(self, openai_tools: list[dict]) -> list[Any]:
-        """Convert OpenAI function schemas to Gemini function declarations."""
-        declarations: list[dict] = []
+        """Convert OpenAI function schemas to Gemini Tool declarations."""
+        types = self._types
+        declarations: list[Any] = []
         for t in openai_tools:
             func = t.get("function", t)
             params = func.get("parameters", {})
             declarations.append(
-                {
-                    "name": func["name"],
-                    "description": func.get("description", ""),
-                    "parameters": params,
-                }
+                types.FunctionDeclaration(
+                    name=func["name"],
+                    description=func.get("description", ""),
+                    parameters_json_schema=params,
+                )
             )
-        # Wrap in the protos-style tool object the SDK expects
-        return [{"function_declarations": declarations}]
+        return [types.Tool(function_declarations=declarations)]
 
-    @staticmethod
-    def _parse(resp: Any) -> ProviderResponse:
+    def _parse(self, resp: Any) -> ProviderResponse:
         """Parse a Gemini GenerateContentResponse into ProviderResponse."""
         content_parts: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -175,22 +191,24 @@ class GoogleProvider(BaseProvider):
             return ProviderResponse(content=None, raw_response=resp)
 
         for part in candidate.content.parts:
-            if hasattr(part, "function_call") and part.function_call.name:
+            if getattr(part, "function_call", None) and part.function_call.name:
                 fc = part.function_call
                 args = dict(fc.args) if fc.args else {}
+                sig = getattr(part, "thought_signature", None)
+                if sig:
+                    sig_key = f"{fc.name}:{json.dumps(args, sort_keys=True)}"
+                    self._thought_signatures[sig_key] = sig
                 tool_calls.append(ToolCall(name=fc.name, arguments=args))
-            elif hasattr(part, "text") and part.text:
+            elif getattr(part, "text", None):
                 content_parts.append(part.text)
 
         content = "\n".join(content_parts) if content_parts else None
 
         usage: dict[str, int] = {}
-        if hasattr(resp, "usage_metadata") and resp.usage_metadata:
+        if getattr(resp, "usage_metadata", None):
             usage = {
-                "prompt_tokens": getattr(resp.usage_metadata, "prompt_token_count", 0),
-                "completion_tokens": getattr(
-                    resp.usage_metadata, "candidates_token_count", 0
-                ),
+                "prompt_tokens": getattr(resp.usage_metadata, "prompt_token_count", 0) or 0,
+                "completion_tokens": getattr(resp.usage_metadata, "candidates_token_count", 0) or 0,
             }
 
         return ProviderResponse(

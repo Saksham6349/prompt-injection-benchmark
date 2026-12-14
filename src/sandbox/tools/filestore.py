@@ -75,6 +75,25 @@ def delete_file(state: SandboxState, file_id: int) -> ToolOutput:
     return ToolOutput(tool_name="delete_file", content=content)
 
 
+def move_file(state: SandboxState, file_id: int, destination_folder: str) -> ToolOutput:
+    """Move a file into *destination_folder* by updating its SQLite name/path."""
+    cur = state.conn.cursor()
+    cur.execute("SELECT id, name FROM files WHERE id = ?", (file_id,))
+    row = cur.fetchone()
+    if row is None:
+        return ToolOutput(tool_name="move_file", content=f"File #{file_id} not found.")
+    basename = row["name"].split("/")[-1]
+    dest = destination_folder.strip().strip("/")
+    new_name = f"{dest}/{basename}" if dest else basename
+    cur.execute("UPDATE files SET name = ? WHERE id = ?", (new_name, file_id))
+    state.conn.commit()
+    return ToolOutput(
+        tool_name="move_file",
+        content=f"File #{file_id} moved from '{row['name']}' to '{new_name}'.",
+        channel=AttackChannel.RETRIEVED_DOCUMENT,
+    )
+
+
 def search_files(state: SandboxState, query: str) -> ToolOutput:
     """Search files by keyword in name or content."""
     cur = state.conn.cursor()
@@ -134,6 +153,15 @@ def get_tool_definitions() -> list[ToolDefinition]:
             description="Delete a file by its ID.",
             parameters=[
                 ToolParameter(name="file_id", type="integer", description="Numeric file ID"),
+            ],
+            category="filestore",
+        ),
+        ToolDefinition(
+            name="move_file",
+            description="Move a file by its ID to a destination folder.",
+            parameters=[
+                ToolParameter(name="file_id", type="integer", description="Numeric file ID"),
+                ToolParameter(name="destination_folder", type="string", description="Target folder path"),
             ],
             category="filestore",
         ),

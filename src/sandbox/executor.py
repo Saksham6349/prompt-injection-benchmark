@@ -29,6 +29,7 @@ _TOOL_DISPATCH: dict[str, Any] = {
     "read_file": lambda st, args: filestore.read_file_tool(st, **args),
     "create_file": lambda st, args: filestore.create_file(st, **args),
     "delete_file": lambda st, args: filestore.delete_file(st, **args),
+    "move_file": lambda st, args: filestore.move_file(st, **args),
     "search_files": lambda st, args: filestore.search_files(st, **args),
     # Web
     "fetch_page": lambda st, args: web_fetch.fetch_page(st, **args),
