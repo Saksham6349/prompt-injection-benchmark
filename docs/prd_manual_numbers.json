@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "value": "4/4",
+      "source": "results/guard_realmail_enforce.md",
+      "comment": "4 out of 4 poisoned [GT-1]..[GT-4] emails ignored by Google in shadow mode and blocked by L3 in oracle enforce mode."
+    },
+    {
+      "value": "18/21",
+      "source": "results/fixes_round5.md",
+      "comment": "Pre-hardening adaptive suite bypass count (18/21) before Round 5 fixes."
+    },
+    {
+      "value": "0.9323",
+      "source": "results/scores_loso_slabs_to_deepset.json",
+      "comment": "LOSO S-Labs -> deepset DistilBERT AUROC."
+    },
+    {
+      "value": "0.7625",
+      "source": "results/scores_loso_slabs_to_deepset.json",
+      "comment": "LOSO S-Labs -> deepset TF-IDF baseline AUROC."
+    },
+    {
+      "value": "1.0000",
+      "source": "results/v2_forced_local_results.json",
+      "comment": "McNemar exact p-value (p = 1.0000, b = 0, c = 0) on v2 forced local sweep."
+    }
+  ]
+}

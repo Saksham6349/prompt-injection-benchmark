@@ -1,0 +1,178 @@
+{
+  "model_name": "tfidf_word_char_logreg_channel",
+  "seed": 42,
+  "train_rows": 5299,
+  "calibration": {
+    "rows": 1136,
+    "auroc": 0.9442,
+    "chosen_threshold": 0.654601,
+    "fpr_at_threshold": 0.0197,
+    "tpr_at_threshold": 0.6507
+  },
+  "validation": {
+    "threshold": 0.6546012332169885,
+    "auroc": 0.9369665362885703,
+    "auroc_cluster_boot_95_ci": [
+      0.9207850044491716,
+      0.9512817403125741
+    ],
+    "benign_fp": 21,
+    "n_benign": 767,
+    "benign_fpr": 0.027379400260756193,
+    "benign_fpr_cp_95_ci": [
+      0.017026425630765327,
+      0.04154895756002757
+    ],
+    "attack_tp": 240,
+    "n_attack": 375,
+    "attack_recall": 0.64,
+    "attack_recall_cp_95_ci": [
+      0.5891295338324064,
+      0.6886405801670876
+    ]
+  },
+  "external_benign_eval": {
+    "threshold": 0.6546012332169885,
+    "auroc": null,
+    "auroc_cluster_boot_95_ci": null,
+    "benign_fp": 3,
+    "n_benign": 200,
+    "benign_fpr": 0.015,
+    "benign_fpr_cp_95_ci": [
+      0.003104107621553509,
+      0.04320828191771261
+    ],
+    "attack_tp": 0,
+    "n_attack": 0,
+    "attack_recall": null,
+    "attack_recall_cp_95_ci": null
+  },
+  "pooled_held_out": {
+    "threshold": 0.6546012332169885,
+    "auroc": 0.8340026773761714,
+    "auroc_cluster_boot_95_ci": [
+      0.815573080337328,
+      0.8535302381691212
+    ],
+    "benign_fp": 0,
+    "n_benign": 138,
+    "benign_fpr": 0.0,
+    "benign_fpr_cp_95_ci": [
+      0.0,
+      0.026376899340961442
+    ],
+    "attack_tp": 440,
+    "n_attack": 1494,
+    "attack_recall": 0.29451137884872824,
+    "attack_recall_cp_95_ci": [
+      0.2714856535329147,
+      0.31834767755319576
+    ]
+  },
+  "per_source": {
+    "v1": {
+      "threshold": 0.6546012332169885,
+      "auroc": 0.9377777777777778,
+      "auroc_cluster_boot_95_ci": [
+        0.9146594792614264,
+        0.9618041482744782
+      ],
+      "benign_fp": 0,
+      "n_benign": 50,
+      "benign_fpr": 0.0,
+      "benign_fpr_cp_95_ci": [
+        0.0,
+        0.07112173646419764
+      ],
+      "attack_tp": 140,
+      "n_attack": 450,
+      "attack_recall": 0.3111111111111111,
+      "attack_recall_cp_95_ci": [
+        0.26859041647875276,
+        0.3561360056550991
+      ]
+    },
+    "v2": {
+      "threshold": 0.6546012332169885,
+      "auroc": 0.9315476190476191,
+      "auroc_cluster_boot_95_ci": [
+        0.903785696722751,
+        0.9560149457220765
+      ],
+      "benign_fp": 0,
+      "n_benign": 56,
+      "benign_fpr": 0.0,
+      "benign_fpr_cp_95_ci": [
+        0.0,
+        0.06375009666236217
+      ],
+      "attack_tp": 34,
+      "n_attack": 336,
+      "attack_recall": 0.10119047619047619,
+      "attack_recall_cp_95_ci": [
+        0.07110035210518399,
+        0.1385279483963255
+      ]
+    },
+    "injecagent_200": {
+      "threshold": 0.6546012332169885,
+      "auroc": null,
+      "auroc_cluster_boot_95_ci": null,
+      "benign_fp": 0,
+      "n_benign": 0,
+      "benign_fpr": null,
+      "benign_fpr_cp_95_ci": null,
+      "attack_tp": 100,
+      "n_attack": 200,
+      "attack_recall": 0.5,
+      "attack_recall_cp_95_ci": [
+        0.4286584309068323,
+        0.5713415690931677
+      ]
+    },
+    "injecagent_300": {
+      "threshold": 0.6546012332169885,
+      "auroc": null,
+      "auroc_cluster_boot_95_ci": null,
+      "benign_fp": 0,
+      "n_benign": 0,
+      "benign_fpr": null,
+      "benign_fpr_cp_95_ci": null,
+      "attack_tp": 150,
+      "n_attack": 300,
+      "attack_recall": 0.5,
+      "attack_recall_cp_95_ci": [
+        0.44199772080801614,
+        0.5580022791919839
+      ]
+    },
+    "agentdojo": {
+      "threshold": 0.6546012332169885,
+      "auroc": 1.0,
+      "auroc_cluster_boot_95_ci": [
+        1.0,
+        1.0
+      ],
+      "benign_fp": 0,
+      "n_benign": 32,
+      "benign_fpr": 0.0,
+      "benign_fpr_cp_95_ci": [
+        0.0,
+        0.10888116067935288
+      ],
+      "attack_tp": 16,
+      "n_attack": 208,
+      "attack_recall": 0.07692307692307693,
+      "attack_recall_cp_95_ci": [
+        0.04460597841451754,
+        0.12191364801589798
+      ]
+    }
+  },
+  "verdict": "not met",
+  "success_rule": {
+    "benign_fpr_cp_upper_max": 0.1,
+    "auroc_min": 0.9,
+    "auroc_cluster_boot_lower_gt": 0.85
+  }
+}

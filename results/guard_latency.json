@@ -1,0 +1,32 @@
+{
+  "n_measured": 500,
+  "n_warmup_discarded": 50,
+  "l1_wrap": {
+    "n": 500,
+    "median_ms": 0.1269,
+    "mean_ms": 0.3527,
+    "p95_ms": 0.4657,
+    "p99_ms": 3.8309
+  },
+  "l3_check": {
+    "n": 500,
+    "median_ms": 3.049,
+    "mean_ms": 4.8859,
+    "p95_ms": 21.4121,
+    "p99_ms": 40.1691
+  },
+  "audit_log": {
+    "n": 500,
+    "median_ms": 1.7428,
+    "mean_ms": 3.5654,
+    "p95_ms": 15.0699,
+    "p99_ms": 36.5081
+  },
+  "gate_tool_call_total": {
+    "n": 500,
+    "median_ms": 4.9451,
+    "mean_ms": 9.3983,
+    "p95_ms": 34.2443,
+    "p99_ms": 92.1524
+  }
+}

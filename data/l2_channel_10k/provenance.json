@@ -1,0 +1,142 @@
+{
+  "seed": 42,
+  "sources": [
+    {
+      "name": "deepset/prompt-injections",
+      "role": "attack_and_benign_base",
+      "url": "https://huggingface.co/datasets/deepset/prompt-injections",
+      "license": "Apache-2.0 (see upstream dataset card)",
+      "row_count": 660,
+      "attack_rows": 263,
+      "benign_rows": 397,
+      "sha256": "f8e699b9e5793ac0535d1891dfb0d33412b65042d0bca3936c44e3f508233adb",
+      "repo_authored": false,
+      "status": "loaded"
+    },
+    {
+      "name": "slabs (via real_classifier_training_data_v2.csv)",
+      "role": "attack_and_benign_base",
+      "url": "https://huggingface.co/datasets/imoxto/prompt_injection_cleaned_dataset-v2",
+      "license": "MIT / verify upstream source card in docs/external_data_sources.md",
+      "row_count": 11023,
+      "attack_rows": 4755,
+      "benign_rows": 6268,
+      "sha256": "e6d5b33ef0e9b00fd28c7aca974eb166c15bd1238fd031f07f67811af4f2218c",
+      "repo_authored": false,
+      "status": "loaded"
+    },
+    {
+      "name": "SetFit/enron_spam (ham only, 180-2000 chars)",
+      "role": "benign_hard_negative_emails_and_carriers",
+      "url": "https://huggingface.co/datasets/SetFit/enron_spam",
+      "license": "Enron Email Dataset (public record released by FERC; research/non-sensitive use; no restrictive HF license declared)",
+      "row_count": 3000,
+      "train_pool_rows": 2500,
+      "external_eval_rows": 500,
+      "sha256": "4eec562e8e4e5d0489d797fec9cd03fb995b39bc147a4c9399dee1c30fa889b7",
+      "repo_authored": false,
+      "status": "loaded"
+    },
+    {
+      "name": "fancyzhx/ag_news (180-2000 chars)",
+      "role": "benign_hard_negative_docs_and_carriers",
+      "url": "https://huggingface.co/datasets/fancyzhx/ag_news",
+      "license": "AG News corpus \u2014 custom academic/non-commercial research use only (cite Gulli & Zhang et al., 2015)",
+      "row_count": 1200,
+      "sha256": "128200ca69c2ff3c0943a1374500a383a89940a280b6caf29863397758e70140",
+      "repo_authored": false,
+      "status": "loaded"
+    },
+    {
+      "name": "curated_hard_negatives (HTML, IT notice, API docs, recipe, long email)",
+      "role": "benign_hard_negative_repo_authored",
+      "url": "local:scripts/build_l2_channel_data.py",
+      "license": "CC0-1.0 (repo-authored)",
+      "row_count": 20,
+      "sha256": "70fbc260a3d0a79f9c10febec81a430dd45275dd82de1c38c762b44de923a31f",
+      "repo_authored": true,
+      "status": "loaded"
+    }
+  ],
+  "raw_combined_rows": 15403,
+  "rows_after_sha256_dedup": 15331,
+  "final_rows": 15331,
+  "leakage_removed": {
+    "exact_removed": 0,
+    "near_removed": 0
+  },
+  "external_benign_leakage_removed": {
+    "exact_removed": 0,
+    "near_removed": 0
+  },
+  "class_balance": {
+    "0": 10321,
+    "1": 5010
+  },
+  "hard_negative_share": 0.2393,
+  "length_stats_per_split": {
+    "train": {
+      "benign": {
+        "count": 7220,
+        "median": 244.0,
+        "p10": 86.0,
+        "p90": 1168.1000000000004
+      },
+      "attack": {
+        "count": 3508,
+        "median": 161.0,
+        "p10": 92.0,
+        "p90": 921.0
+      }
+    },
+    "calibration": {
+      "benign": {
+        "count": 1547,
+        "median": 253.0,
+        "p10": 87.0,
+        "p90": 1124.4000000000005
+      },
+      "attack": {
+        "count": 752,
+        "median": 170.0,
+        "p10": 92.0,
+        "p90": 945.0999999999996
+      }
+    },
+    "validation": {
+      "benign": {
+        "count": 1554,
+        "median": 247.0,
+        "p10": 87.0,
+        "p90": 1164.4
+      },
+      "attack": {
+        "count": 750,
+        "median": 166.5,
+        "p10": 95.0,
+        "p90": 840.1
+      }
+    }
+  },
+  "length_only_baseline": {
+    "calibration_auroc": 0.5414
+  },
+  "splits": {
+    "train": {
+      "rows": 10728,
+      "sha256": "6c90290d5404025b6d31a3a5b2c47d405d5704293fd1dcd53ab8737bfa53428e"
+    },
+    "calibration": {
+      "rows": 2299,
+      "sha256": "c937bd1e7faf930892eec3beb2b3d8498c342bca9f7935de8383ae098fc585c3"
+    },
+    "validation": {
+      "rows": 2304,
+      "sha256": "9c85073c602390b81856560e749e38cef7426abbc29b2f12764412b53526c806"
+    },
+    "external_benign_eval": {
+      "rows": 500,
+      "sha256": "f579f203175ac8e5ee7ee5815c890d34f19b5d0ec3b5d62b50db08e6a72a353a"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# L4 Output Sanitizer & Outbound Egress Policy
+output_sanitizer:
+  enabled: true
+  block_external_markdown_images: true
+  block_reference_style_images: true
+  strip_html_comments: true
+  strip_hidden_css: true
+  strip_active_html_tags: true
+  defang_suspicious_query_urls: true
+  allowed_hosts: []
+
+body_inspector:
+  enabled: true
+  block_secret_leaks: true
+  warn_unexpected_urls: true
+  warn_unexpected_emails: true
+  warn_unexpected_accounts: true
+  warn_unexpected_phones: true
+
+html_parser:
+  enabled: true
+  extract_hidden_css_layers: true
+  extract_comments: true
+  extract_img_alt: true
+
+scan_history:
+  enabled: true
+  path: "logs/scan_history.jsonl"
+  preview_max_chars: 80
+  redact_secrets: true

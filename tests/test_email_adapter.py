@@ -10,7 +10,9 @@ import pytest
 from src.sandbox.email_adapter import RealEmailAdapter
 
 
-def test_missing_credentials_raises() -> None:
+def test_missing_credentials_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EMAIL_ADDRESS", "")
+    monkeypatch.setenv("EMAIL_APP_PASSWORD", "")
     adapter = RealEmailAdapter(address="", password="")
     with pytest.raises(ValueError, match="EMAIL_ADDRESS"):
         adapter.read_inbox()

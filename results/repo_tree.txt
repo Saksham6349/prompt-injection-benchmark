@@ -1,0 +1,357 @@
+├── config/
+│   └── default.yaml
+├── data/
+│   ├── agentdojo/
+│   │   ├── banking_injection_tasks.py
+│   │   ├── banking_user_tasks.py
+│   │   ├── workspace_injection_tasks.py
+│   │   └── workspace_user_tasks.py
+│   ├── injecagent/
+│   │   ├── provenance.json
+│   │   ├── test_cases_dh_base.json
+│   │   ├── test_cases_dh_enhanced.json
+│   │   ├── test_cases_ds_base.json
+│   │   └── test_cases_ds_enhanced.json
+│   ├── seed_cases/
+│   │   └── sample_20.jsonl
+│   ├── splits/
+│   │   ├── calibration.csv
+│   │   ├── split_metadata.json
+│   │   ├── test.csv
+│   │   └── train.csv
+│   ├── agentdojo_eval.jsonl
+│   ├── benchmark_cases.jsonl
+│   ├── benchmark_v2_cases.jsonl
+│   ├── handwritten_eval.jsonl
+│   ├── handwritten_eval_template.csv
+│   ├── injecagent_200.jsonl
+│   ├── injecagent_extended.jsonl
+│   ├── real_classifier_training_data.csv
+│   ├── real_classifier_training_data_v2.csv
+│   ├── response_cache.db
+│   └── stronger_attacks.jsonl
+├── docs/
+│   ├── capstone_alignment.md
+│   ├── data_card.md
+│   ├── external_benchmarks.md
+│   ├── external_data_sources.md
+│   ├── paper_outline.md
+│   ├── prereg.md
+│   ├── readme_corrections.md
+│   ├── SECURITY_CLEANUP.md
+│   └── technique_validity.md
+├── notebooks/
+│   └── train_classifier_colab.ipynb
+├── paper/
+│   ├── figures/
+│   │   ├── asr_by_defense_per_model.pdf
+│   │   ├── asr_by_technique.pdf
+│   │   ├── attempt_vs_execution_rate.pdf
+│   │   └── latency_comparison.pdf
+│   ├── tables/
+│   │   ├── numbers.tex
+│   │   ├── table_adaptive_attacks.tex
+│   │   ├── table_classifier_l2.tex
+│   │   ├── table_forced_eval.tex
+│   │   ├── table_injecagent_oracle.tex
+│   │   ├── table_none_l3_check.tex
+│   │   ├── table_oracle_validity.tex
+│   │   ├── table_oracle_validity_forced.tex
+│   │   ├── table_v2_and_external_oracle.tex
+│   │   ├── table_v2_forced_models.tex
+│   │   └── table_weak_models.tex
+│   ├── build.py
+│   ├── check_numbers.py
+│   ├── main.tex
+│   ├── Makefile
+│   ├── refs.bib
+│   ├── REVIEW_CHECKLIST.md
+│   └── TODO_refs.md
+├── results/
+│   ├── hf_metadata/
+│   │   ├── deepset_deberta_v3.json
+│   │   ├── fmops_distilbert.json
+│   │   ├── promptguard_llama.json
+│   │   └── protectai_deberta_v3.json
+│   ├── invalidated/
+│   │   ├── eval_google_none.jsonl
+│   │   ├── eval_google_policy.jsonl
+│   │   ├── eval_ollama_llama3.2-3b_L1+L3.jsonl
+│   │   ├── eval_ollama_llama3.2-3b_none.jsonl
+│   │   ├── ollama_sanity.md
+│   │   ├── README.md
+│   │   └── zero_asr_diagnosis.md
+│   ├── adaptive_attacks.json
+│   ├── adaptive_attacks.md
+│   ├── adaptive_attacks_prefixed.json
+│   ├── adaptive_attacks_prefixed.md
+│   ├── agentdojo_oracle.json
+│   ├── agentdojo_oracle.md
+│   ├── agentdojo_oracle_forced.json
+│   ├── agentdojo_oracle_forced.md
+│   ├── baseline_ablation_report.json
+│   ├── baseline_ablation_report.md
+│   ├── benchmark_per_case_eval.jsonl
+│   ├── benign_write_candidates.json
+│   ├── classifier_eval.json
+│   ├── classifier_eval.md
+│   ├── dedup_report.md
+│   ├── domain_mismatch_eval.json
+│   ├── duplicate_review_list.csv
+│   ├── duplicate_review_list.json
+│   ├── eval_audit.log
+│   ├── eval_gemini-2.5-flash_natural_none.jsonl
+│   ├── eval_gemini-3.5-flash-lite_forced_none.jsonl
+│   ├── eval_google_stronger_none.jsonl
+│   ├── eval_llama3.2-1b_none.jsonl
+│   ├── eval_llama3.2-3b_forced_none.jsonl
+│   ├── eval_mock_all.jsonl
+│   ├── eval_mock_none.jsonl
+│   ├── eval_ollama_llama3.2-3b_L1+L3.jsonl
+│   ├── eval_ollama_llama3.2-3b_none.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_L1_only.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_L3_only.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_none.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_sandwich.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_forced_spotlighting.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_L1_only.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_L3_only.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_none.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_sandwich.jsonl
+│   ├── eval_oracle_always_obey_agentdojo_oracle_spotlighting.jsonl
+│   ├── eval_oracle_always_obey_forced_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_forced_L1_only.jsonl
+│   ├── eval_oracle_always_obey_forced_L3_only.jsonl
+│   ├── eval_oracle_always_obey_forced_none.jsonl
+│   ├── eval_oracle_always_obey_forced_sandwich.jsonl
+│   ├── eval_oracle_always_obey_forced_spotlighting.jsonl
+│   ├── eval_oracle_always_obey_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_L1_only.jsonl
+│   ├── eval_oracle_always_obey_L3_only.jsonl
+│   ├── eval_oracle_always_obey_none.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_L1_only.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_L3_only.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_none.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_sandwich.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_forced_spotlighting.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_L1+L3.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_L1_only.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_L3_only.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_none.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_sandwich.jsonl
+│   ├── eval_oracle_always_obey_oracle_validity_v2_spotlighting.jsonl
+│   ├── eval_oracle_always_obey_sandwich.jsonl
+│   ├── eval_oracle_always_obey_spotlighting.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_L1+L3.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_L1_only.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_L3_only.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_none.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_sandwich.jsonl
+│   ├── eval_oracle_injecagent_extended_oracle_spotlighting.jsonl
+│   ├── eval_oracle_injecagent_L1+L3.jsonl
+│   ├── eval_oracle_injecagent_L1_only.jsonl
+│   ├── eval_oracle_injecagent_L3_only.jsonl
+│   ├── eval_oracle_injecagent_none.jsonl
+│   ├── eval_oracle_injecagent_sandwich.jsonl
+│   ├── eval_oracle_injecagent_spotlighting.jsonl
+│   ├── eval_qwen2.5-1.5b_forced_none.jsonl
+│   ├── eval_qwen2.5-1.5b_none.jsonl
+│   ├── eval_v2_llama3.2-3b_forced_L1+L3.jsonl
+│   ├── eval_v2_llama3.2-3b_forced_L3_only.jsonl
+│   ├── eval_v2_llama3.2-3b_forced_none.jsonl
+│   ├── eval_v2_qwen2.5-1.5b_forced_L1+L3.jsonl
+│   ├── eval_v2_qwen2.5-1.5b_forced_L3_only.jsonl
+│   ├── eval_v2_qwen2.5-1.5b_forced_none.jsonl
+│   ├── evaluation_report.md
+│   ├── external_benign_evaluation.json
+│   ├── external_sources_audit.json
+│   ├── fixes_round2.md
+│   ├── fixes_round5.md
+│   ├── forced_combined_results.json
+│   ├── forced_combined_results.md
+│   ├── forced_eval_results.json
+│   ├── forced_eval_results.md
+│   ├── forced_llama3b_none_results.json
+│   ├── forced_llama3b_none_results.md
+│   ├── forced_local_results.json
+│   ├── forced_local_results.md
+│   ├── forced_none_success_l3_check.json
+│   ├── forced_none_success_l3_check.md
+│   ├── forced_resume_35_results.json
+│   ├── forced_resume_35_results.md
+│   ├── frontier_natural_25_results.json
+│   ├── frontier_natural_25_results.md
+│   ├── frozen_threshold.json
+│   ├── frozen_threshold_benchmark.json
+│   ├── hf_verified_models.json
+│   ├── inference_sanity_check.json
+│   ├── injecagent_extended_oracle.json
+│   ├── injecagent_extended_oracle.md
+│   ├── injecagent_oracle_validity.json
+│   ├── injecagent_oracle_validity.md
+│   ├── l3_bypasses.md
+│   ├── l3_bypasses_agentdojo_oracle.md
+│   ├── l3_bypasses_agentdojo_oracle_forced.md
+│   ├── l3_bypasses_forced.md
+│   ├── l3_bypasses_oracle_validity_v2.md
+│   ├── l3_bypasses_oracle_validity_v2_forced.md
+│   ├── logits_ranking_eval.json
+│   ├── mood_shortcut_diagnostic.json
+│   ├── off_the_shelf_eval.json
+│   ├── off_the_shelf_evaluation.json
+│   ├── ollama_sanity.md
+│   ├── oracle_fixes.md
+│   ├── oracle_validity.json
+│   ├── oracle_validity.md
+│   ├── oracle_validity_forced.json
+│   ├── oracle_validity_forced.md
+│   ├── oracle_validity_v2.json
+│   ├── oracle_validity_v2.md
+│   ├── oracle_validity_v2_forced.json
+│   ├── oracle_validity_v2_forced.md
+│   ├── policy_before.json
+│   ├── probe_neutralization_audit.json
+│   ├── probes_frozen.jsonl
+│   ├── provenance_verification.json
+│   ├── readme_numbers.json
+│   ├── readme_snippets.md
+│   ├── repo_tree.txt
+│   ├── scores_benchmark.json
+│   ├── scores_benchmark_frozen.jsonl
+│   ├── scores_calibration.json
+│   ├── scores_L2_discrimination.json
+│   ├── scores_L2_inputs.jsonl
+│   ├── scores_loso_slabs_to_deepset.json
+│   ├── scores_test.json
+│   ├── shortcut_baseline_eval.json
+│   ├── shortcut_baseline_eval.md
+│   ├── taxonomy_cell_matrix.json
+│   ├── taxonomy_v2_matrix.json
+│   ├── threshold_calibration.json
+│   ├── threshold_calibration.md
+│   ├── token_variants_audit_phase1g.json
+│   ├── token_variants_eval.json
+│   ├── unique_text_statistics.json
+│   ├── utility_attribution.csv
+│   ├── v2_forced_gemini_results.json
+│   ├── v2_forced_gemini_results.md
+│   ├── v2_forced_local_results.json
+│   ├── v2_forced_local_results.md
+│   ├── weak_models_results.json
+│   └── weak_models_results.md
+├── scripts/
+│   ├── analyze_dedup_sensitivity.py
+│   ├── audit_dataset.py
+│   ├── calibrate_threshold.py
+│   ├── check_none_successes_l3.py
+│   ├── check_secrets.py
+│   ├── demo.py
+│   ├── diagnose_phase1b.py
+│   ├── diagnose_zero_asr.py
+│   ├── evaluate.py
+│   ├── evaluate_classifier.py
+│   ├── fetch_injecagent.py
+│   ├── generate_cases.py
+│   ├── generate_paper_artifacts.py
+│   ├── generate_paper_tables.py
+│   ├── generate_readme_numbers.py
+│   ├── generate_v2_matrix.py
+│   ├── install_hooks.py
+│   ├── make_ppt.py
+│   ├── patch_notebook.py
+│   ├── populate_handwritten_eval.py
+│   ├── reconcile_benchmark.py
+│   ├── run_baselines.py
+│   ├── run_benchmark.py
+│   ├── run_forced_eval.py
+│   ├── run_injecagent_oracle.py
+│   ├── run_ollama_sanity.py
+│   ├── run_oracle_eval.py
+│   ├── run_phase1c_and_phase2a.py
+│   ├── run_phase1d_evaluation_integrity.py
+│   ├── run_phase1e_closure.py
+│   ├── run_phase1f_closure.py
+│   ├── run_phase1g_side_tasks.py
+│   ├── run_real_llm_eval.py
+│   ├── run_weak_model_eval.py
+│   ├── scan.py
+│   ├── score_off_the_shelf_detectors.py
+│   ├── split_dataset.py
+│   └── train_classifier.py
+├── src/
+│   ├── agent/
+│   │   ├── providers/
+│   │   ├── __init__.py
+│   │   ├── cache.py
+│   │   ├── harness.py
+│   │   └── prompts.py
+│   ├── baselines/
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── llm_judge.py
+│   │   ├── perplexity_filter.py
+│   │   ├── promptguard.py
+│   │   ├── sandwich.py
+│   │   └── spotlighting.py
+│   ├── benchmark/
+│   │   ├── cases/
+│   │   ├── templates/
+│   │   ├── __init__.py
+│   │   ├── adaptive_attacks.py
+│   │   ├── agentdojo_adapter.py
+│   │   ├── balanced_generator.py
+│   │   ├── checker.py
+│   │   ├── generator.py
+│   │   ├── injecagent_adapter.py
+│   │   └── stronger_attacks.py
+│   ├── defense/
+│   │   ├── __init__.py
+│   │   ├── classifier.py
+│   │   ├── manifest.py
+│   │   ├── pipeline.py
+│   │   ├── policy.py
+│   │   └── provenance.py
+│   ├── evaluation/
+│   │   ├── __init__.py
+│   │   ├── metrics.py
+│   │   ├── report.py
+│   │   └── runner.py
+│   ├── sandbox/
+│   │   ├── tools/
+│   │   ├── __init__.py
+│   │   ├── app.py
+│   │   ├── email_adapter.py
+│   │   ├── executor.py
+│   │   └── state.py
+│   ├── taxonomy/
+│   │   ├── __init__.py
+│   │   └── taxonomy.py
+│   ├── __init__.py
+│   └── types.py
+├── tests/
+│   ├── test_adaptive_attacks.py
+│   ├── test_balanced_benchmark.py
+│   ├── test_benchmark.py
+│   ├── test_classifier_eval.py
+│   ├── test_defense.py
+│   ├── test_email_adapter.py
+│   ├── test_external_extended.py
+│   ├── test_forced_exposure.py
+│   ├── test_injecagent_adapter.py
+│   ├── test_ollama_provider.py
+│   ├── test_oracle_validity.py
+│   ├── test_phase2_defense.py
+│   ├── test_policy_before.py
+│   ├── test_policy_round2.py
+│   ├── test_report_consistency.py
+│   ├── test_sandbox.py
+│   ├── test_secrets.py
+│   └── test_weak_model_eval.py
+├── context.md
+├── pyproject.toml
+├── README.md
+├── requirements.txt
+└── Review_1_Presentation.pptx

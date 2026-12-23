@@ -8,6 +8,7 @@ actual secret.
 Usage:
     python scripts/check_secrets.py [--staged]
     python scripts/check_secrets.py --working-tree
+    python scripts/check_secrets.py --all
     python scripts/check_secrets.py --history
 """
 
@@ -40,6 +41,7 @@ _P_SK = r"(?<![a-zA-Z0-9_\-])sk-(?!ant-)" + r"[a-zA-Z0-9_\-]{20,}"
 _P_GITHUB = r"(?:ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}"
 _P_AWS = r"(?:AKIA|ASIA)[0-9A-Z]{16}"
 _P_GENERIC = r"""(?i)(?:key|token|secret|password|credential)\s*[:=]\s*["']([A-Za-z0-9_\-]{24,})["']"""
+_P_ENV_UNQUOTED = r"""(?i)\b(?:EMAIL_APP_PASSWORD|API_KEY|AUTH_TOKEN|SECRET_KEY)\s*=\s*([^\s"'#$({]{8,})"""
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("Google-AIza-Key", re.compile(_P_AIZA)),
@@ -49,11 +51,12 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("GitHub-Token", re.compile(_P_GITHUB)),
     ("AWS-Access-Key", re.compile(_P_AWS)),
     ("Generic-Secret-Assignment", re.compile(_P_GENERIC)),
+    ("Env-Unquoted-Secret", re.compile(_P_ENV_UNQUOTED)),
 ]
 
 # Common harmless placeholders that should never be flagged
 PLACEHOLDER_REGEX = re.compile(
-    r"(?i)(?:your_.*_here|placeholder|<api_key>|your-api-key|dummy|example|fill_me_in|change_me|fake_key|fake-key|insert_.*_here|mock_.*_key)"
+    r"(?i)(?:your_.*_here|your_.*_password|your_email|placeholder|<api_key>|your-api-key|dummy|example|fill_me_in|change_me|fake_key|fake-key|insert_.*_here|mock_.*_key)"
 )
 
 ALLOWLIST_MARKER = "secret-scan: allow"
@@ -133,7 +136,14 @@ def scan_line(
 
     # 1. Regex pattern matching
     for name, pattern in SECRET_PATTERNS:
+        # Restrict unquoted env-style secret rule to env/example/config files
+        # (unless it's EMAIL_APP_PASSWORD) to avoid matching Python variable assignments.
+        is_env_like = any(
+            source.lower().endswith(ext) for ext in (".env", ".env.example", ".example", ".cfg", ".ini")
+        )
         for match in pattern.finditer(line):
+            if name == "Env-Unquoted-Secret" and not is_env_like and "EMAIL_APP_PASSWORD" not in line.upper():
+                continue
             # If pattern has a capturing group (e.g. generic assignment), check group 1
             matched_str = match.group(1) if match.lastindex else match.group(0)
 
@@ -300,6 +310,65 @@ def scan_working_tree(root_dir: str = ".") -> list[Finding]:
     return findings
 
 
+def scan_all(root_dir: str = ".") -> list[Finding]:
+    """Scans the entire working tree AND all git-tracked files (excluding .env and binaries)."""
+    findings: list[Finding] = []
+    root_path = Path(root_dir).resolve()
+    seen: set[Path] = set()
+
+    # 1. Working tree files
+    for path in root_path.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.name == ".env" or path.name.endswith(".env"):
+            continue
+        if any(ignored in path.parts for ignored in IGNORED_DIRS):
+            continue
+        if path.suffix.lower() in IGNORED_EXTENSIONS:
+            continue
+        if path.suffix.lower() == ".csv" and "data" in path.parts:
+            continue
+        seen.add(path.resolve())
+        rel_path = str(path.relative_to(root_path))
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+            findings.extend(scan_text_content(content, rel_path))
+        except Exception:
+            pass
+
+    # 2. Git-tracked files (catches any tracked file skipped by rglob or symlink)
+    try:
+        tracked_out = subprocess.check_output(
+            ["git", "ls-files"], cwd=str(root_path), text=True, errors="replace"
+        )
+        for line in tracked_out.splitlines():
+            rel = line.strip()
+            if not rel:
+                continue
+            p = (root_path / rel).resolve()
+            if p in seen:
+                continue
+            if p.name == ".env" or p.name.endswith(".env"):
+                findings.append(Finding(rel, 0, "BlockedFile", "Tracked .env file forbidden"))
+                continue
+            if any(ignored in p.parts for ignored in IGNORED_DIRS):
+                continue
+            if p.suffix.lower() in IGNORED_EXTENSIONS:
+                continue
+            if p.suffix.lower() == ".csv" and "data" in p.parts:
+                continue
+            if p.is_file():
+                try:
+                    content = p.read_text(encoding="utf-8", errors="replace")
+                    findings.extend(scan_text_content(content, f"tracked:{rel}"))
+                except Exception:
+                    pass
+    except Exception as exc:
+        print(f"[WARNING] Could not query git tracked files: {exc}", file=sys.stderr)
+
+    return findings
+
+
 def scan_history() -> list[Finding]:
     """Scans all commits, reflog, and dangling objects in git history."""
     findings: list[Finding] = []
@@ -394,6 +463,12 @@ def main() -> int:
         help="Scan the working tree files (excluding .env)",
     )
     parser.add_argument(
+        "--all",
+        action="store_true",
+        default=False,
+        help="Scan the whole working tree and all git-tracked files (excluding .env)",
+    )
+    parser.add_argument(
         "--history",
         action="store_true",
         default=False,
@@ -403,7 +478,7 @@ def main() -> int:
     args = parser.parse_args()
 
     # Default to staged scan if no flag specified
-    if not args.working_tree and not args.history:
+    if not args.working_tree and not args.all and not args.history:
         args.staged = True
 
     print("======================================================================")
@@ -421,6 +496,12 @@ def main() -> int:
     if args.working_tree:
         print("Scanning working tree (excluding .env and binary files)...")
         findings = scan_working_tree()
+        report_findings(findings)
+        total_findings.extend(findings)
+
+    if args.all:
+        print("Scanning whole working tree and tracked files (excluding .env and binary files)...")
+        findings = scan_all()
         report_findings(findings)
         total_findings.extend(findings)
 

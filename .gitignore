@@ -14,3 +14,9 @@ data/sandbox.db
 models/
 .vscode/
 .idea/
+
+# Guard audit logs
+logs/
+
+# Private patent disclosure draft (keep out of public repo/releases)
+docs/PATENT_DISCLOSURE_DRAFT.md

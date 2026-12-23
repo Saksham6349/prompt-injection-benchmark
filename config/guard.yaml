@@ -1,0 +1,4 @@
+mode: shadow
+allowed_recipients: []
+max_sends_per_hour: 10
+kill_switch: false

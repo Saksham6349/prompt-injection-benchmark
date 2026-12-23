@@ -1,0 +1,17 @@
+services:
+  defense-dashboard:
+    build: .
+    container_name: capstone-prompt-injection-guard
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./logs:/app/logs
+    env_file:
+      - path: .env
+        required: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

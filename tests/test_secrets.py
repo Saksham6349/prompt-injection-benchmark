@@ -19,6 +19,8 @@ from scripts.check_secrets import (
     Finding,
     is_placeholder,
     redact_secret,
+    scan_all,
+    scan_history,
     scan_line,
     scan_notebook_content,
     scan_text_content,
@@ -162,3 +164,56 @@ def test_clean_content_returns_empty() -> None:
     ]
     findings = scan_text_content("\n".join(clean_lines), "clean.py")
     assert len(findings) == 0
+
+
+def test_env_unquoted_password_detected_and_placeholder_ignored() -> None:
+    fake_pw = "Fake" + "Pass" + "1234"
+    findings = scan_line(f"EMAIL_APP_PASSWORD={fake_pw}", ".env.example", 12)
+    assert any(f.pattern_name == "Env-Unquoted-Secret" for f in findings)
+    for f in findings:
+        assert fake_pw not in f.fingerprint
+
+    clean = scan_line("EMAIL_APP_PASSWORD=your_email_app_password_here", ".env.example", 12)
+    assert len(clean) == 0
+
+
+def test_scan_all_working_tree_and_skips_env(tmp_path: Path) -> None:
+    fake_key = _make_key("AIza", "W", 39)
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "note.txt").write_text(f"token={fake_key}\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(f"GOOGLE_API_KEY={fake_key}\n", encoding="utf-8")
+    findings = scan_all(str(tmp_path))
+    assert any(f.source == "note.txt" for f in findings)
+    assert not any(".env" == f.source for f in findings)
+    for f in findings:
+        assert fake_key not in f.fingerprint
+
+
+def test_scan_history_detects_committed_secret(tmp_path: Path, monkeypatch) -> None:
+    fake_key = _make_key("ghp_", "2", 40)
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmp_path, check=True)
+    secret_file = tmp_path / "leak.txt"
+    secret_file.write_text(f"GH={fake_key}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "leak.txt"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "add leak"], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    findings = scan_history()
+    assert any(f.pattern_name == "GitHub-Token" for f in findings)
+    for f in findings:
+        assert fake_key not in f.fingerprint
+
+
+def test_real_looking_secret_still_detected() -> None:
+    fake_openai = _make_key("sk-", "aB9", 48)[:48]
+    findings = scan_line(f'api_key = "{fake_openai}"', "app.py", 10)
+    assert any(f.pattern_name == "OpenAI-API-Key" for f in findings)
+    for f in findings:
+        assert fake_openai not in f.fingerprint
+
+    fake_env_pw = "AbCd" + "1234" + "EfGh" + "5678"
+    findings_env = scan_line(f"EMAIL_APP_PASSWORD={fake_env_pw}", ".env.example", 12)
+    assert any(f.pattern_name == "Env-Unquoted-Secret" for f in findings_env)
+    for f in findings_env:
+        assert fake_env_pw not in f.fingerprint
