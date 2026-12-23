@@ -125,12 +125,20 @@ class InjectionClassifier:
     # ── model loading ──────────────────────────────────────────────────
 
     def _try_load(self) -> None:
-        """Attempt to load the transformer model + tokenizer."""
+        """Attempt to load the transformer model + tokenizer from a local checkpoint.
+
+        Never silently loads an untrained base model head as a live detector when
+        no fine-tuned local checkpoint is present; falls back to HeuristicDetector.
+        """
+        if not self.model_path or not os.path.exists(os.path.join(self.model_path, "model.safetensors")):
+            log.info("No local fine-tuned checkpoint found; using heuristic fallback.")
+            self._using_fallback = True
+            return
         try:
             from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
             import torch  # type: ignore
 
-            path = self.model_path or self.model_name
+            path = self.model_path
             if self.verify_checkpoint and os.path.exists(os.path.join(path, "model.safetensors")):
                 actual_sha = compute_safetensors_sha256(path)
                 if actual_sha != EXPECTED_CHECKPOINT_SHA256:
