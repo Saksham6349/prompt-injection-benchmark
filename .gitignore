@@ -9,6 +9,8 @@ results/*.jsonl
 !results/*frozen*.jsonl
 !results/*L2_inputs*.jsonl
 !results/benchmark_per_case_eval.jsonl
+!results/eval_google_stronger_none.jsonl
+!results/eval_ollama_llama3.2-3b_none.jsonl
 data/*.db
 data/sandbox.db
 models/
