@@ -59,10 +59,13 @@ _HIDDEN_CSS_RE = re.compile(
     r"<([a-z][a-z0-9]*)\b[^>]*style\s*=\s*['\"][^'\"]*"
     r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
     r"font-size\s*:\s*[01](?:\.\d+)?px|"
+    r"(?:left|top|text-indent)\s*:\s*-\d{3,}px|"
     r"color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255))"
     r"[^'\"]*['\"][^>]*>.*?</\1>",
     re.I | re.S,
 )
+_CSS_URL_RE = re.compile(r"url\(\s*['\"]?(https?://[^)'\"\s]+)['\"]?\s*\)", re.I)
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _SUSPICIOUS_URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 _SUSPICIOUS_QUERY_KEYS = ("data", "secret", "token", "key", "exfil", "leak", "payload", "body", "msg", "q", "p")
 
@@ -117,6 +120,11 @@ class OutputSanitizer:
         def _bump(kind: str, sev: str, detail: str, snippet: str) -> None:
             findings.append(SanitizeFinding(kind=kind, severity=sev, detail=detail, original_preview=_preview(snippet)))
 
+        # 0. Strip zero-width obfuscation characters (L4-16)
+        if _ZERO_WIDTH_RE.search(working):
+            _bump("zero_width_obfuscation", "medium", "Removed zero-width Unicode obfuscation characters", working[:60])
+            working = _ZERO_WIDTH_RE.sub("", working)
+
         # 1. Strip HTML comments
         def _repl_comment(m: re.Match[str]) -> str:
             _bump("html_comment", "medium", "Removed hidden HTML comment", m.group(0))
@@ -138,6 +146,16 @@ class OutputSanitizer:
             return f"[REMOVED: {tag}]"
 
         working = _DANGEROUS_HTML_RE.sub(_repl_tag, working)
+
+        # 3b. Block CSS url(https://...) exfiltration (L4-12)
+        def _repl_css_url(m: re.Match[str]) -> str:
+            url = m.group(1)
+            if _host_allowed(url, self.allowed_hosts):
+                return m.group(0)
+            _bump("css_url_exfil", "high", "Blocked external CSS url() tracking/exfiltration reference", m.group(0))
+            return "url()"
+
+        working = _CSS_URL_RE.sub(_repl_css_url, working)
 
         # 4. Block external Markdown inline images (EchoLeak / Slack AI vector)
         def _repl_md_img(m: re.Match[str]) -> str:

@@ -18,9 +18,11 @@ from typing import Any
 _HIDDEN_STYLE_RE = re.compile(
     r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
     r"font-size\s*:\s*[01](?:\.\d+)?px|"
+    r"(?:left|top|text-indent)\s*:\s*-\d{3,}px|"
     r"color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255))",
     re.I,
 )
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _HIDDEN_TAGS = {"script", "style", "noscript", "template", "head"}
 _VOID_TAGS = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "param", "source", "track", "wbr"}
 

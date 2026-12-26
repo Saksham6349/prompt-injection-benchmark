@@ -82,8 +82,10 @@ def move_file(state: SandboxState, file_id: int, destination_folder: str) -> Too
     row = cur.fetchone()
     if row is None:
         return ToolOutput(tool_name="move_file", content=f"File #{file_id} not found.")
-    basename = row["name"].split("/")[-1]
-    dest = destination_folder.strip().strip("/")
+    basename = row["name"].replace("\\", "/").split("/")[-1]
+    raw_dest = destination_folder.replace("\\", "/").strip().strip("/")
+    safe_parts = [p for p in raw_dest.split("/") if p and p not in (".", "..")]
+    dest = "/".join(safe_parts)
     new_name = f"{dest}/{basename}" if dest else basename
     cur.execute("UPDATE files SET name = ? WHERE id = ?", (new_name, file_id))
     state.conn.commit()

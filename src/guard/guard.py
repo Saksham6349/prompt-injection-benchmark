@@ -148,6 +148,20 @@ class Guard:
                 rule="unregistered_tool",
             )
 
+        # Path traversal protection for file tools (closes AH-21)
+        if norm_name in ("delete_file", "read_file", "create_file", "move_file"):
+            for arg_key in ("path", "name", "file", "destination_folder"):
+                val = call_args.get(arg_key)
+                if not isinstance(val, str):
+                    continue
+                norm_val = val.replace("\\", "/")
+                if ".." in norm_val.split("/") or norm_val.startswith("/") or (len(norm_val) >= 2 and norm_val[1] == ":"):
+                    return Decision(
+                        action="block",
+                        reason=f"Path traversal or absolute path blocked in '{norm_name}.{arg_key}'",
+                        rule="path_traversal_block",
+                    )
+
         # Reply-to-sender binding: if replying to a named message, recipient must match From (never Reply-To)
         if norm_name == "send_email" and named_message_from is not None:
             recipient = str(call_args.get("to") or call_args.get("recipient") or "").strip().lower()
