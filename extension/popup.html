@@ -12,12 +12,19 @@
   </div>
 
   <button id="scan-btn" class="btn-primary" disabled>Scan Current Tab</button>
+
+  <div style="display:flex;gap:6px;margin-top:8px;">
+    <button id="hl-btn" class="btn-sec" style="flex:1;" disabled>🔴 Highlight Hidden</button>
+    <button id="safecopy-btn" class="btn-sec" style="flex:1;" disabled>📋 Safe-Copy AI</button>
+  </div>
+  <div id="action-msg" class="muted" style="margin-top:6px;text-align:center;"></div>
   <div id="error-box" class="error hidden"></div>
 
   <div id="results" class="hidden">
     <div id="verdict-card" class="card">
       <div class="row">
         <span id="verdict-label" class="verdict">—</span>
+        <span id="risk-pill" class="pill">0/100</span>
       </div>
       <div id="verdict-reason" class="muted"></div>
     </div>
@@ -47,7 +54,7 @@
     </div>
   </div>
 
-  <div class="footer">Private &amp; Local • Never sends your email anywhere</div>
+  <div class="footer">Private &amp; Local • Auto-synced to Dashboard History</div>
   <script src="popup.js"></script>
 </body>
 </html>

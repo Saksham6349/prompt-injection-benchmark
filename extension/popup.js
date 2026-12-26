@@ -2,8 +2,13 @@ const PROXY_BASE = "http://127.0.0.1:8090";
 
 const statusEl = document.getElementById("proxy-status");
 const scanBtn = document.getElementById("scan-btn");
+const hlBtn = document.getElementById("hl-btn");
+const safeCopyBtn = document.getElementById("safecopy-btn");
+const actionMsg = document.getElementById("action-msg");
 const errorBox = document.getElementById("error-box");
 const resultsEl = document.getElementById("results");
+
+let _hlActive = false;
 
 const FRIENDLY_LABELS = {
   zero_width_obfuscation: "Invisible characters used to disguise words",
@@ -28,19 +33,31 @@ function clearError() {
   errorBox.classList.add("hidden");
 }
 
+function isRestrictedUrl(url) {
+  const u = (url || "").toLowerCase();
+  return (
+    u.startsWith("chrome://") ||
+    u.startsWith("brave://") ||
+    u.startsWith("edge://") ||
+    u.startsWith("chrome-extension://") ||
+    u.startsWith("about:") ||
+    u.endsWith(".pdf")
+  );
+}
+
 async function checkProxy() {
   try {
     const resp = await fetch(`${PROXY_BASE}/health`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    statusEl.textContent = "Scanner ready (local)";
+    statusEl.textContent = "Scanner ready (live sync)";
     statusEl.className = "pill pill-ok";
     scanBtn.disabled = false;
-    // Automatically run scan as soon as the popup opens
+    hlBtn.disabled = false;
+    safeCopyBtn.disabled = false;
     scanBtn.click();
   } catch (_err) {
     statusEl.textContent = "Scanner offline";
     statusEl.className = "pill pill-err";
-    scanBtn.disabled = true;
     showError("Start local scanner: uvicorn src.guard.proxy_app:app --host 127.0.0.1 --port 8090");
   }
 }
@@ -51,28 +68,29 @@ function renderResults(res) {
   const redacted = Number((res.sanitizer && res.sanitizer.redacted_count) || 0);
   const hasHidden = Boolean(res.hidden_html_detected);
   const isAttack = Boolean(res.heuristic_flagged);
-
-  const labelEl = document.getElementById("verdict-label");
-  const reasonEl = document.getElementById("verdict-reason");
-  const adviceEl = document.getElementById("kpi-advice");
-  const riskEl = document.getElementById("kpi-score");
-
   const findings = (res.sanitizer && Array.isArray(res.sanitizer.findings)) ? res.sanitizer.findings : [];
   const hasRealExfil = findings.some((f) =>
     ["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)
   );
 
+  const labelEl = document.getElementById("verdict-label");
+  const reasonEl = document.getElementById("verdict-reason");
+  const adviceEl = document.getElementById("kpi-advice");
+  const riskEl = document.getElementById("kpi-score");
+  const riskPill = document.getElementById("risk-pill");
+
+  riskPill.textContent = `${Number(res.risk_score ?? 0)}/100`;
   if (isAttack) {
     labelEl.textContent = "🚨 Danger — Possible AI Hijack";
-    reasonEl.textContent = "This message contains hidden instructions that try to control an AI assistant. Do not let an AI follow commands from it.";
+    reasonEl.textContent = "Contains hidden instructions that try to control an AI assistant. Click 'Highlight Hidden' to reveal them in red.";
     adviceEl.textContent = "Avoid / Delete";
   } else if (hasRealExfil) {
     labelEl.textContent = "⚠️ Caution — Suspicious Links Found";
-    reasonEl.textContent = "No AI-hijack command was found, but this page contains external tracking/exfiltration links or active script tags.";
+    reasonEl.textContent = "No AI-hijack command found, but external tracking/exfiltration links or active script tags were detected.";
     adviceEl.textContent = "Read carefully";
   } else {
     labelEl.textContent = "✅ Looks Safe";
-    reasonEl.textContent = "No prompt-injection commands or suspicious exfiltration links were found. (Normal UI hidden elements ignored.)";
+    reasonEl.textContent = "No prompt-injection commands or suspicious exfiltration links were found.";
     adviceEl.textContent = "Safe to read";
   }
 
@@ -80,19 +98,11 @@ function renderResults(res) {
   document.getElementById("kpi-hidden").textContent = hasHidden ? "Found" : "None";
   document.getElementById("kpi-l4").textContent = String(redacted);
 
-  // Deduplicate & group findings into plain English counts
   const counts = {};
-  if (isAttack) {
-    counts["Detected wording that tries to override AI instructions"] = 1;
-  }
-  if (res.sanitizer && Array.isArray(res.sanitizer.findings)) {
-    for (const f of res.sanitizer.findings) {
-      const text = FRIENDLY_LABELS[f.kind] || `Blocked risky element (${f.kind})`;
-      counts[text] = (counts[text] || 0) + 1;
-    }
-  }
-  if (hasHidden && Object.keys(counts).length === 0) {
-    counts["Contains hidden HTML/CSS text not visible on screen"] = 1;
+  if (isAttack) counts["Detected wording that tries to override AI instructions"] = 1;
+  for (const f of findings) {
+    const text = FRIENDLY_LABELS[f.kind] || `Blocked risky element (${f.kind})`;
+    counts[text] = (counts[text] || 0) + 1;
   }
 
   const findingsCard = document.getElementById("findings-card");
@@ -113,21 +123,14 @@ function renderResults(res) {
 
 scanBtn.addEventListener("click", async () => {
   clearError();
+  actionMsg.textContent = "";
   scanBtn.disabled = true;
   scanBtn.textContent = "Scanning...";
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id) throw new Error("No active tab found.");
-    const tabUrl = (tab.url || "").toLowerCase();
-    if (
-      tabUrl.startsWith("chrome://") ||
-      tabUrl.startsWith("brave://") ||
-      tabUrl.startsWith("edge://") ||
-      tabUrl.startsWith("chrome-extension://") ||
-      tabUrl.startsWith("about:") ||
-      tabUrl.endsWith(".pdf")
-    ) {
-      showError("Browsers block extensions on internal pages and built-in PDF viewers. Open a webpage or Gmail email — or upload PDFs in the dashboard (localhost:8501 → Connectors).");
+    if (isRestrictedUrl(tab.url)) {
+      showError("Browsers block extensions on internal pages and built-in PDF viewers. Open a normal website or Gmail email — or upload PDFs in the dashboard.");
       return;
     }
     const [{ result: pageHtml }] = await chrome.scripting.executeScript({
@@ -152,12 +155,14 @@ scanBtn.addEventListener("click", async () => {
         tool_output: pageHtml || "",
         proposed_tool: "read_file",
         proposed_args: { path: "active_tab.html" },
+        source: "chrome_extension",
+        log_to_history: true,
       }),
     });
     if (!resp.ok) throw new Error(`Scanner error (HTTP ${resp.status})`);
     const data = await resp.json();
     renderResults(data);
-    // Keep toolbar badge in sync immediately on manual/popup scans too
+
     const findings = (data.sanitizer && Array.isArray(data.sanitizer.findings)) ? data.sanitizer.findings : [];
     const hasRealExfil = findings.some((f) =>
       ["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)
@@ -175,13 +180,61 @@ scanBtn.addEventListener("click", async () => {
   } catch (err) {
     const msg = String(err.message || err);
     if (msg.includes("Cannot access contents of the page")) {
-      showError("Browser restricted this page (or click the extension icon directly on a normal website / Gmail tab and press Scan).");
+      showError("Browser restricted this page. Try on a normal website or Gmail tab.");
     } else {
       showError(`Scan failed: ${msg}`);
     }
   } finally {
     scanBtn.disabled = false;
     scanBtn.textContent = "Scan Current Tab";
+  }
+});
+
+// Toggle glowing red highlight overlay around hidden/injected elements
+hlBtn.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id || isRestrictedUrl(tab.url)) return;
+  _hlActive = !_hlActive;
+  chrome.tabs.sendMessage(tab.id, { type: _hlActive ? "HIGHLIGHT_ON" : "HIGHLIGHT_OFF" }, (resp) => {
+    if (chrome.runtime.lastError) {
+      actionMsg.textContent = "Refresh this tab once to enable highlight overlay.";
+      _hlActive = false;
+      return;
+    }
+    if (_hlActive) {
+      hlBtn.textContent = "✖ Clear Highlights";
+      actionMsg.textContent = `Highlighted ${(resp && resp.highlighted) || 0} hidden/suspicious block(s) on page.`;
+    } else {
+      hlBtn.textContent = "🔴 Highlight Hidden";
+      actionMsg.textContent = "Highlights cleared.";
+    }
+  });
+});
+
+// Safe-Copy for AI button: sanitizes page text & copies clean version to clipboard
+safeCopyBtn.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id || isRestrictedUrl(tab.url)) return;
+  safeCopyBtn.disabled = true;
+  actionMsg.textContent = "Sanitizing & copying...";
+  try {
+    const [{ result: rawText }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => (document.body ? document.body.innerText.slice(0, 20000) : ""),
+    });
+    const resp = await fetch(`${PROXY_BASE}/v1/guard/risk_score`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: rawText || "", source: "chrome_safe_copy", log_to_history: true }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    await navigator.clipboard.writeText(data.sanitized_text || "");
+    actionMsg.textContent = `✅ Safe-copied! Cleaned ${data.redacted_count} risky element(s) (risk ${data.risk_score}/100).`;
+  } catch (err) {
+    actionMsg.textContent = `Safe-copy failed: ${err.message || err}`;
+  } finally {
+    safeCopyBtn.disabled = false;
   }
 });
 

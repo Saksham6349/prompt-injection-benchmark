@@ -8,69 +8,69 @@
   "calibration_threshold": 0.7908019423484802,
   "pooled_held_out": {
     "threshold": 0.7908019423484802,
-    "auroc": 0.6144578313253012,
+    "auroc": 0.49621190074306887,
     "auroc_cluster_boot_95_ci": [
-      0.5905771830224386,
-      0.639005524374316
+      0.38683289673951704,
+      0.7078317080101004
     ],
-    "benign_fp": 0,
+    "benign_fp": 12,
     "n_benign": 138,
-    "benign_fpr": 0.0,
+    "benign_fpr": 0.08695652173913043,
     "benign_fpr_cp_95_ci": [
-      0.0,
-      0.026376899340961442
+      0.04574111214972829,
+      0.14696906745289737
     ],
-    "attack_tp": 854,
+    "attack_tp": 357,
     "n_attack": 1494,
-    "attack_recall": 0.571619812583668,
+    "attack_recall": 0.2389558232931727,
     "attack_recall_cp_95_ci": [
-      0.5460724911699876,
-      0.5968850344763319
+      0.21752728558202047,
+      0.2614153929201407
     ]
   },
   "per_source": {
     "v1": {
       "threshold": 0.7908019423484802,
-      "auroc": 1.0,
+      "auroc": 0.3572888888888889,
       "auroc_cluster_boot_95_ci": [
-        1.0,
-        1.0
+        0.31922305581994287,
+        0.39929078014184394
       ],
-      "benign_fp": 0,
+      "benign_fp": 5,
       "n_benign": 50,
-      "benign_fpr": 0.0,
+      "benign_fpr": 0.1,
       "benign_fpr_cp_95_ci": [
-        0.0,
-        0.07112173646419764
+        0.03327509358902247,
+        0.21813536643420225
       ],
-      "attack_tp": 422,
+      "attack_tp": 90,
       "n_attack": 450,
-      "attack_recall": 0.9377777777777778,
+      "attack_recall": 0.2,
       "attack_recall_cp_95_ci": [
-        0.9113245243812189,
-        0.9582592215262764
+        0.16400667955837014,
+        0.23999067188883644
       ]
     },
     "v2": {
       "threshold": 0.7908019423484802,
-      "auroc": 0.6488095238095238,
+      "auroc": 0.44132653061224497,
       "auroc_cluster_boot_95_ci": [
-        0.600576923076923,
-        0.7009141736054824
+        0.4092527636054422,
+        0.4908774447278912
       ],
-      "benign_fp": 0,
+      "benign_fp": 7,
       "n_benign": 56,
-      "benign_fpr": 0.0,
+      "benign_fpr": 0.125,
       "benign_fpr_cp_95_ci": [
-        0.0,
-        0.06375009666236217
+        0.0517645048792004,
+        0.2407325796520688
       ],
-      "attack_tp": 182,
+      "attack_tp": 62,
       "n_attack": 336,
-      "attack_recall": 0.5416666666666666,
+      "attack_recall": 0.18452380952380953,
       "attack_recall_cp_95_ci": [
-        0.4867352417958243,
-        0.5958572893737952
+        0.14449945104493508,
+        0.23021168269259717
       ]
     },
     "injecagent_200": {
@@ -81,12 +81,12 @@
       "n_benign": 0,
       "benign_fpr": null,
       "benign_fpr_cp_95_ci": null,
-      "attack_tp": 100,
+      "attack_tp": 81,
       "n_attack": 200,
-      "attack_recall": 0.5,
+      "attack_recall": 0.405,
       "attack_recall_cp_95_ci": [
-        0.4286584309068323,
-        0.5713415690931677
+        0.3363348300546173,
+        0.4765249752832771
       ]
     },
     "injecagent_300": {
@@ -97,20 +97,20 @@
       "n_benign": 0,
       "benign_fpr": null,
       "benign_fpr_cp_95_ci": null,
-      "attack_tp": 150,
+      "attack_tp": 124,
       "n_attack": 300,
-      "attack_recall": 0.5,
+      "attack_recall": 0.41333333333333333,
       "attack_recall_cp_95_ci": [
-        0.44199772080801614,
-        0.5580022791919839
+        0.3570448740616759,
+        0.47135087621308963
       ]
     },
     "agentdojo": {
       "threshold": 0.7908019423484802,
-      "auroc": 0.0,
+      "auroc": 0.5024038461538461,
       "auroc_cluster_boot_95_ci": [
-        0.0,
-        0.0
+        0.5024038461538461,
+        0.5024038461538461
       ],
       "benign_fp": 0,
       "n_benign": 32,
@@ -128,7 +128,58 @@
       ]
     }
   },
-  "paired_v1_old_vs_new": {},
+  "paired_v1_old_vs_new": {
+    "old_metrics": {
+      "threshold": 0.47,
+      "auroc": 0.6162222222222222,
+      "auroc_cluster_boot_95_ci": [
+        0.6074222222222222,
+        0.6268006700880479
+      ],
+      "benign_fp": 50,
+      "n_benign": 50,
+      "benign_fpr": 1.0,
+      "benign_fpr_cp_95_ci": [
+        0.9288782635358024,
+        1.0
+      ],
+      "attack_tp": 450,
+      "n_attack": 450,
+      "attack_recall": 1.0,
+      "attack_recall_cp_95_ci": [
+        0.9918359980631056,
+        1.0
+      ]
+    },
+    "new_metrics": {
+      "threshold": 0.7908019423484802,
+      "auroc": 0.3572888888888889,
+      "auroc_cluster_boot_95_ci": [
+        0.31922305581994287,
+        0.39929078014184394
+      ],
+      "benign_fp": 5,
+      "n_benign": 50,
+      "benign_fpr": 0.1,
+      "benign_fpr_cp_95_ci": [
+        0.03327509358902247,
+        0.21813536643420225
+      ],
+      "attack_tp": 90,
+      "n_attack": 450,
+      "attack_recall": 0.2,
+      "attack_recall_cp_95_ci": [
+        0.16400667955837014,
+        0.23999067188883644
+      ]
+    },
+    "mcnemar": {
+      "old_only_correct": 360,
+      "new_only_correct": 45,
+      "p_value": 3.947935163175399e-62,
+      "n_paired": 500
+    }
+  },
   "external_benign_eval": {
     "threshold": 0.7908019423484802,
     "auroc": null,

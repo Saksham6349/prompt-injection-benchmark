@@ -34,7 +34,7 @@ This project delivers:
   - **Layer 1**: Nonce-delimited provenance tagging (`<tool_output_{nonce} ...>`).
   - **Layer 2**: DistilBERT classifier (ablation condition only; disabled by default due to tool-output channel failure).
   - **Layer 3**: Default-deny pre-execution tool-call policy checker with negation handling and exact-token argument binding.
-- **Verified Test Suite**: **169 passed** (`pytest -q`).
+- **Verified Test Suite**: **187 passed** (`pytest -q`).
 
 ---
 
@@ -349,7 +349,7 @@ python scripts/generate_readme_numbers.py
 ```bash
 pytest -q
 ```
-Current status: **169 passed**.
+Current status: **187 passed**.
 
 ---
 
@@ -357,7 +357,7 @@ Current status: **169 passed**.
 
 - **Real-model baseline ASR**: Frontier and small local models resisted attacks under verified exposure, preventing measurement of real-model defense gains.
 - **L3 structural limits**: Literal user authorization, redirects, and free-text email bodies remain out of scope for deterministic policy binding.
-- **Roadmap**: 169/169 tests passing; paper and release hygiene in progress.
+- **Roadmap**: 187/187 tests passing; paper and release hygiene in progress.
 
 ---
 

@@ -1,6 +1,6 @@
 # README Verified Numbers & Snippets
 
-- **Test count** (`pytest -q`): **169 passed**
+- **Test count** (`pytest -q`): **187 passed**
 
 ## 1. Oracle ASR Table (Natural & Forced)
 

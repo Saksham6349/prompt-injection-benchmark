@@ -63,23 +63,32 @@ def extract_pdf_bytes(data: bytes, filename: str = "upload.pdf") -> DocumentScan
 
     visible_parts: list[str] = []
     hidden_segs: list[str] = []
-    with pymupdf.open(stream=data, filetype="pdf") as doc:
-        for page in doc:
-            d = page.get_text("dict")
-            for block in d.get("blocks", []):
-                if block.get("type") != 0:
-                    continue
-                for line in block.get("lines", []):
-                    for span in line.get("spans", []):
-                        txt = str(span.get("text", "")).strip()
-                        if not txt:
-                            continue
-                        size = float(span.get("size", 10.0))
-                        color = int(span.get("color", 0))
-                        if size < 3.0 or _is_near_white(color):
-                            hidden_segs.append(txt)
-                        else:
-                            visible_parts.append(txt)
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            for page in doc:
+                d = page.get_text("dict")
+                for block in d.get("blocks", []):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", []):
+                        for span in line.get("spans", []):
+                            txt = str(span.get("text", "")).strip()
+                            if not txt:
+                                continue
+                            size = float(span.get("size", 10.0))
+                            color = int(span.get("color", 0))
+                            if size < 3.0 or _is_near_white(color):
+                                hidden_segs.append(txt)
+                            else:
+                                visible_parts.append(txt)
+    except Exception as exc:
+        return DocumentScanResult(
+            filename=filename,
+            file_type="pdf",
+            visible_text="",
+            hidden_text="",
+            error=f"Malformed or unreadable PDF: {exc}",
+        )
 
     return DocumentScanResult(
         filename=filename,

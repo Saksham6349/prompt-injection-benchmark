@@ -1,5 +1,16 @@
 const PROXY_BASE = "http://127.0.0.1:8090";
 
+// Create right-click context menu: "Sanitize & Copy for AI"
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "safe_copy_for_ai",
+      title: "🛡️ Sanitize & Copy for AI",
+      contexts: ["selection", "page"],
+    });
+  });
+});
+
 // Clear stale badge immediately whenever a tab starts navigating to a new URL
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") {
@@ -7,6 +18,50 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   }
 });
 
+// Right-click menu handler
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== "safe_copy_for_ai" || !tab || !tab.id) return;
+  try {
+    let rawText = info.selectionText || "";
+    if (!rawText) {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => (document.body ? document.body.innerText.slice(0, 20000) : ""),
+      });
+      rawText = result || "";
+    }
+    const resp = await fetch(`${PROXY_BASE}/v1/guard/risk_score`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: rawText, source: "chrome_safe_copy", log_to_history: true }),
+    });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const cleaned = data.sanitized_text || rawText;
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [cleaned],
+      func: async (txt) => {
+        try {
+          await navigator.clipboard.writeText(txt);
+        } catch (_e) {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+      },
+    });
+    chrome.action.setBadgeText({ tabId: tab.id, text: "CPY" });
+    chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: "#0d9488" });
+  } catch (_e) {
+    // Ignore restricted pages
+  }
+});
+
+// Auto-scan listener (syncs to Dashboard History automatically!)
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "AUTO_SCAN" || !sender.tab || !sender.tab.id) return;
   const tabId = sender.tab.id;
@@ -19,6 +74,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       tool_output: msg.html || "",
       proposed_tool: "read_file",
       proposed_args: { path: "active_tab.html" },
+      source: "chrome_extension",
+      log_to_history: true,
     }),
   })
     .then((r) => (r.ok ? r.json() : null))

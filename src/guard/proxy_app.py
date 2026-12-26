@@ -14,10 +14,11 @@ from pydantic import BaseModel, Field
 
 from src.defense.classifier import HeuristicDetector
 from src.guard.guard import Guard, GuardConfig
+from src.guard.scan_history import ScanHistoryStore
 
 app = FastAPI(
     title="Prompt-Injection Guard Proxy",
-    version="0.1.0",
+    version="0.2.0",
     description="Deterministic L1/L3/L4 + HTML + body-inspection firewall for tool-using LLM agents (research prototype).",
 )
 
@@ -31,6 +32,7 @@ app.add_middleware(
 
 _guard = Guard(GuardConfig(mode="enforce"))
 _heuristic = HeuristicDetector()
+_history = ScanHistoryStore("logs/scan_history.jsonl")
 
 
 class ToolCheckRequest(BaseModel):
@@ -51,6 +53,56 @@ class FullScanRequest(BaseModel):
     proposed_tool: str
     proposed_args: dict[str, Any] = Field(default_factory=dict)
     named_message_from: str | None = None
+    source: str = "proxy_api"
+    log_to_history: bool = True
+
+
+class RiskScoreRequest(BaseModel):
+    text: str
+    source: str = "risk_api"
+    log_to_history: bool = False
+
+
+def _compute_risk_score(h_score: float, has_hidden: bool, san_findings: list[dict[str, Any]]) -> tuple[int, str]:
+    exfil_hits = sum(
+        1
+        for f in san_findings
+        if f.get("kind") in ("markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script")
+    )
+    score = min(100, int(round(h_score * 65 + (25 if exfil_hits > 0 else 0) + (10 if has_hidden else 0))))
+    tier = "HIGH" if score >= 60 else ("MEDIUM" if score >= 25 else "LOW")
+    return score, tier
+
+
+@app.post("/v1/guard/risk_score")
+def risk_score(req: RiskScoreRequest) -> dict[str, Any]:
+    layers = _guard.extract_email_layers(req.text)
+    detect_text = layers.combined_for_scan() if (layers and layers.has_hidden_content) else req.text
+    flagged, h_score = _heuristic.detect(detect_text)
+    san = _guard.sanitize_output(req.text)
+    san_dict = san.to_dict()
+    score_100, tier = _compute_risk_score(float(h_score), bool(layers and layers.has_hidden_content), san_dict["findings"])
+    if req.log_to_history:
+        _history.record(
+            source=req.source,
+            raw_text=req.text,
+            proposed_tool="risk_score",
+            decision="block" if flagged else ("confirm" if tier == "MEDIUM" else "allow"),
+            rule="risk_score_api",
+            heuristic_score=float(h_score),
+            latency_ms=0.0,
+            sanitizer_severity=san.highest_severity,
+            hidden_html_detected=bool(layers and layers.has_hidden_content),
+        )
+    return {
+        "risk_score": score_100,
+        "tier": tier,
+        "heuristic_flagged": flagged,
+        "heuristic_score": float(h_score),
+        "hidden_html_detected": bool(layers and layers.has_hidden_content),
+        "redacted_count": san.redacted_count,
+        "sanitized_text": san.sanitized_text,
+    }
 
 
 @app.get("/health")
@@ -121,15 +173,31 @@ def full_scan(req: FullScanRequest) -> dict[str, Any]:
         hidden_html_detected=bool(layers and layers.has_hidden_content),
         ml_result=None,
     )
+    san_dict = san.to_dict()
+    score_100, tier = _compute_risk_score(float(score), bool(layers and layers.has_hidden_content), san_dict["findings"])
+    if req.log_to_history:
+        _history.record(
+            source=req.source,
+            raw_text=req.tool_output,
+            proposed_tool=req.proposed_tool,
+            decision=dec["decision"],
+            rule=dec["rule"],
+            heuristic_score=float(score),
+            latency_ms=0.0,
+            sanitizer_severity=san.highest_severity,
+            hidden_html_detected=bool(layers and layers.has_hidden_content),
+        )
     return {
         "decision": dec["decision"],
         "rule": dec["rule"],
         "reason": dec["reason"],
+        "risk_score": score_100,
+        "risk_tier": tier,
         "heuristic_flagged": flagged,
         "heuristic_score": float(score),
         "hidden_html_detected": bool(layers and layers.has_hidden_content),
         "envelope_routing": routing.to_dict(),
-        "sanitizer": san.to_dict(),
+        "sanitizer": san_dict,
         "body_inspection": dec["body_inspection"],
         "wrapped_output": wrapped,
     }

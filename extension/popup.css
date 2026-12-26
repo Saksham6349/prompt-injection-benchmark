@@ -34,6 +34,18 @@ body {
   cursor: pointer;
 }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sec {
+  padding: 7px 8px;
+  border: 1px solid #334155;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #e2e8f0;
+  background: #111827;
+  cursor: pointer;
+}
+.btn-sec:hover:not(:disabled) { border-color: #14b8a6; }
+.btn-sec:disabled { opacity: 0.45; cursor: not-allowed; }
 .card {
   margin-top: 10px;
   padding: 10px 12px;

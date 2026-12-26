@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Prompt-Injection Defense Guard",
-  "version": "0.2.0",
-  "description": "Automatically scans webpages and open Gmail messages for hidden prompt injections and exfiltration tricks using your local Guard Proxy (127.0.0.1:8090).",
-  "permissions": ["activeTab", "scripting"],
+  "version": "0.3.0",
+  "description": "Auto-scans tabs, highlights hidden injections in red, adds Safe-Copy for AI, and syncs scans live to your local Dashboard History.",
+  "permissions": ["activeTab", "scripting", "contextMenus", "clipboardWrite"],
   "host_permissions": ["http://127.0.0.1:8090/*"],
   "background": {
     "service_worker": "background.js"

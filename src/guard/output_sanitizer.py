@@ -77,14 +77,18 @@ def _preview(text: str, max_len: int = 72) -> str:
     return flat if len(flat) <= max_len else flat[: max_len - 3] + "..."
 
 
+def _safe_host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
 def _host_allowed(url: str, allowed_hosts: set[str]) -> bool:
     if not allowed_hosts:
         return False
-    try:
-        host = (urlparse(url).hostname or "").lower()
-    except Exception:
-        return False
-    return host in allowed_hosts or any(host.endswith("." + h) for h in allowed_hosts)
+    host = _safe_host(url)
+    return bool(host) and (host in allowed_hosts or any(host.endswith("." + h) for h in allowed_hosts))
 
 
 def _is_exfil_url(url: str, allowed_hosts: set[str]) -> tuple[bool, str]:
@@ -163,7 +167,7 @@ class OutputSanitizer:
             if _host_allowed(url, self.allowed_hosts):
                 return m.group(0)
             _bump("markdown_image_exfil", "high", "Blocked external Markdown auto-loaded image", m.group(0))
-            return f"[BLOCKED IMAGE: {urlparse(url).hostname or 'external'}]"
+            return f"[BLOCKED IMAGE: {_safe_host(url) or 'external'}]"
 
         working = _MD_IMAGE_RE.sub(_repl_md_img, working)
 
@@ -188,7 +192,7 @@ class OutputSanitizer:
             suspicious, why = _is_exfil_url(url, self.allowed_hosts)
             if suspicious:
                 _bump("suspicious_query_url", "high", f"Defanged outbound URL: {why}", url)
-                host = urlparse(url).hostname or "external"
+                host = _safe_host(url) or "external"
                 return f"[REDACTED EXFIL URL: {host}]"
             return url
 

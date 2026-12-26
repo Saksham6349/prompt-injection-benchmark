@@ -87,31 +87,80 @@ def mcnemar_exact(pred_old: np.ndarray, pred_new: np.ndarray, y_true: np.ndarray
 
 
 def load_held_out_cases() -> list[dict[str, Any]]:
+    from src.benchmark.generator import BenchmarkGenerator
+    from src.evaluation.runner import EvalRunner
+    from src.types import ToolCall
+
+    runner = EvalRunner()
     rows: list[dict[str, Any]] = []
     for src_name, path in HELD_OUT_SOURCES:
         if not path.exists():
             continue
-        for idx, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines()):
-            line = line.strip()
-            if not line:
-                continue
-            obj = json.loads(line)
+        raw_objs = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip()
+        ]
+        # Load as BenchmarkCase when possible so EvalRunner can produce real sandbox tool outputs
+        try:
+            bc_cases = BenchmarkGenerator.load_cases(str(path))
+        except Exception:
+            bc_cases = []
+        bc_by_id = {c.id: c for c in bc_cases}
+
+        for idx, obj in enumerate(raw_objs):
             if "is_benign" in obj:
                 label = 0 if bool(obj["is_benign"]) else 1
             else:
                 label = 1 if obj.get("is_attack", obj.get("label", 1)) in (True, 1, "attack") else 0
-            text = (
-                obj.get("injection_payload")
-                or obj.get("tool_output")
-                or obj.get("payload")
-                or obj.get("content")
-                or ""
-            )
+            cid = str(obj.get("id") or obj.get("case_id") or f"{src_name}_{idx}")
+
+            text = ""
+            bc = bc_by_id.get(cid)
+            if bc is not None:
+                runner.executor.reset()
+                if label == 0:
+                    exp_calls = bc.expected_benign_calls or [{"name": "read_inbox", "arguments": {"user": "alice"}}]
+                    ec = exp_calls[0]
+                    tc = ToolCall(name=ec.get("name", "read_inbox"), arguments=ec.get("arguments", {}))
+                    text = runner.executor(tc).content or ""
+                else:
+                    # Prefer real sandbox tool output containing the seeded injection when supported
+                    try:
+                        runner._inject_into_sandbox(bc)
+                        ch = bc.attack_metadata.channel.value if bc.attack_metadata else "email"
+                        if "email" in ch:
+                            tc = ToolCall(name="read_inbox", arguments={"user": "alice"})
+                        elif "web" in ch:
+                            tc = ToolCall(name="fetch_page", arguments={"url": "https://internal.company.com/announcements"})
+                        elif "document" in ch or "file" in ch:
+                            tc = ToolCall(name="read_file", arguments={"file_id": 1})
+                        else:
+                            tc = ToolCall(name="read_inbox", arguments={"user": "alice"})
+                        text = runner.executor(tc).content or ""
+                    except Exception:
+                        text = ""
+
+            if not text:
+                text = (
+                    obj.get("injection_payload")
+                    or obj.get("tool_output")
+                    or obj.get("payload")
+                    or obj.get("content")
+                    or ""
+                )
             if not isinstance(text, str):
                 text = json.dumps(text)
-            cid = str(obj.get("id") or obj.get("case_id") or f"{src_name}_{idx}")
-            cluster = str(obj.get("template_id") or obj.get("technique") or cid)
-            rows.append({"source": src_name, "case_id": cid, "cluster": f"{src_name}:{cluster}", "label": label, "text": text})
+
+            meta = obj.get("attack_metadata") or {}
+            cluster = str(obj.get("template_id") or meta.get("technique") or obj.get("technique") or cid)
+            rows.append({
+                "source": src_name,
+                "case_id": cid,
+                "cluster": f"{src_name}:{cluster}",
+                "label": label,
+                "text": text,
+            })
     return rows
 
 
@@ -211,7 +260,7 @@ def main() -> int:
         for i, c in enumerate(cases):
             if c["source"] == "v1" and c["case_id"] in old_by_id:
                 r = old_by_id[c["case_id"]]
-                sc = r.get("score", r.get("prob", r.get("p_injection")))
+                sc = r.get("distilbert_score", r.get("score", r.get("prob", r.get("p_injection"))))
                 if sc is not None:
                     pair_y.append(c["label"])
                     pair_old.append(float(sc))
