@@ -171,3 +171,19 @@ def test_malformed_ipv6_url_does_not_crash(tmp_path: Path) -> None:
     f.write_text('{"endpoint": "https://example.com/[v1/test"}', encoding="utf-8")
     verdict = scan_local_file(f)
     assert verdict.tier in (TIER_SAFE, TIER_AT_RISK, TIER_DANGEROUS)
+
+
+def test_white_text_on_dark_pdf_banner_is_visible_not_hidden(tmp_path: Path) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    doc = pymupdf.open()
+    page = doc.new_page()
+    # Dark navy header banner with white title text (common in resumes, LinkedIn & gov PDFs)
+    page.draw_rect(pymupdf.Rect(36, 36, 550, 96), color=None, fill=(0.1, 0.2, 0.45))
+    page.insert_text((50, 72), "OFFICIAL CERTIFICATE HEADER", fontsize=14, color=(1, 1, 1))
+    page.insert_text((50, 140), "Issued to Student Name", fontsize=11, color=(0, 0, 0))
+    pdf_path = tmp_path / "banner_cert.pdf"
+    pdf_path.write_bytes(doc.tobytes())
+
+    verdict = scan_local_file(pdf_path)
+    assert verdict.has_hidden_content is False
+    assert verdict.tier == TIER_SAFE

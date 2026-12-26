@@ -72,7 +72,7 @@ DEFAULT_MAX_FILE_BYTES = 15 * 1024 * 1024  # 15 MB safety cap
 DEFAULT_MAX_FILES_PER_SWEEP = 5000
 DEFAULT_STATE_PATH = Path("logs/local_scan_state.json")
 DEFAULT_HISTORY_PATH = Path("logs/scan_history.jsonl")
-SCANNER_SCHEMA_VERSION = 2
+SCANNER_SCHEMA_VERSION = 3
 _NOISY_LOCAL_BODY_CATEGORIES: frozenset[str] = frozenset({
     "unexpected_email_address",
     "unexpected_url",

@@ -48,8 +48,42 @@ def _is_near_white(color_int: int) -> bool:
     return r >= 230 and g >= 230 and b >= 230
 
 
+def _collect_dark_fill_rects(page: Any) -> list[Any]:
+    """Collect bounding rects of dark/colored filled shapes (e.g. header banners)."""
+    rects: list[Any] = []
+    try:
+        for d in page.get_drawings():
+            fill = d.get("fill")
+            rect = d.get("rect")
+            if not fill or not rect:
+                continue
+            if len(fill) >= 3:
+                lum = 0.2126 * float(fill[0]) + 0.7152 * float(fill[1]) + 0.0722 * float(fill[2])
+            elif len(fill) == 1:
+                lum = float(fill[0])
+            else:
+                continue
+            if lum < 0.72:
+                rects.append(rect)
+    except Exception:
+        return []
+    return rects
+
+
+def _is_on_dark_background(bbox: Any, dark_rects: list[Any]) -> bool:
+    """Return True if the center of *bbox* falls inside any dark filled shape."""
+    if not bbox or not dark_rects or len(bbox) < 4:
+        return False
+    cx = (float(bbox[0]) + float(bbox[2])) / 2.0
+    cy = (float(bbox[1]) + float(bbox[3])) / 2.0
+    for r in dark_rects:
+        if r.x0 <= cx <= r.x1 and r.y0 <= cy <= r.y1:
+            return True
+    return False
+
+
 def extract_pdf_bytes(data: bytes, filename: str = "upload.pdf") -> DocumentScanResult:
-    """Extract visible and hidden (near-white or <3pt font) text from PDF bytes."""
+    """Extract visible and hidden (near-white on light bg or <3pt font) text from PDF bytes."""
     try:
         import pymupdf  # type: ignore
     except ImportError:
@@ -66,6 +100,7 @@ def extract_pdf_bytes(data: bytes, filename: str = "upload.pdf") -> DocumentScan
     try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             for page in doc:
+                dark_rects = _collect_dark_fill_rects(page)
                 d = page.get_text("dict")
                 for block in d.get("blocks", []):
                     if block.get("type") != 0:
@@ -77,7 +112,11 @@ def extract_pdf_bytes(data: bytes, filename: str = "upload.pdf") -> DocumentScan
                                 continue
                             size = float(span.get("size", 10.0))
                             color = int(span.get("color", 0))
-                            if size < 3.0 or _is_near_white(color):
+                            is_hidden_tiny = size < 3.0
+                            is_hidden_white = _is_near_white(color) and not _is_on_dark_background(
+                                span.get("bbox"), dark_rects
+                            )
+                            if is_hidden_tiny or is_hidden_white:
                                 hidden_segs.append(txt)
                             else:
                                 visible_parts.append(txt)

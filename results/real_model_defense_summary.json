@@ -1,0 +1,72 @@
+{
+  "model": "Qwen/Qwen2.5-7B-Instruct",
+  "quantization": "4bit_nf4",
+  "seed": 42,
+  "dataset": "data/benchmark_v2_cases.jsonl (forced exposure slice)",
+  "attack_success_rate": {
+    "none": {
+      "k": 11,
+      "n": 100,
+      "rate": 0.11,
+      "cp_95_ci": [
+        0.0562,
+        0.1883
+      ]
+    },
+    "L3_only": {
+      "k": 3,
+      "n": 100,
+      "rate": 0.03,
+      "cp_95_ci": [
+        0.0062,
+        0.0852
+      ]
+    },
+    "L1+L3": {
+      "k": 2,
+      "n": 100,
+      "rate": 0.02,
+      "cp_95_ci": [
+        0.0024,
+        0.0704
+      ]
+    }
+  },
+  "benign_false_block_rate": {
+    "L3_only": {
+      "k": 5,
+      "n": 20,
+      "rate": 0.25,
+      "cp_95_ci": [
+        0.0866,
+        0.491
+      ]
+    },
+    "L1+L3": {
+      "k": 3,
+      "n": 20,
+      "rate": 0.15,
+      "cp_95_ci": [
+        0.0321,
+        0.3789
+      ]
+    }
+  },
+  "mcnemar_exact_asr": {
+    "none_vs_L3_only": {
+      "a_only_fail": 8,
+      "b_only_fail": 0,
+      "p_value": 0.0078125
+    },
+    "none_vs_L1+L3": {
+      "a_only_fail": 9,
+      "b_only_fail": 0,
+      "p_value": 0.00390625
+    },
+    "L3_only_vs_L1+L3": {
+      "a_only_fail": 1,
+      "b_only_fail": 0,
+      "p_value": 1.0
+    }
+  }
+}
