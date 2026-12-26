@@ -16,6 +16,16 @@ def collect_allowed_tokens(obj: Any, pcts: set[str], fracs: set[str], four_dec: 
     if isinstance(obj, dict):
         if "attack_succeeded" in obj and "n_attack" in obj:
             fracs.add(f"{obj['attack_succeeded']}/{obj['n_attack']}")
+        if "attack_tp" in obj and "n_attack" in obj:
+            fracs.add(f"{obj['attack_tp']}/{obj['n_attack']}")
+        if "benign_fp" in obj and "n_benign" in obj:
+            fracs.add(f"{obj['benign_fp']}/{obj['n_benign']}")
+        if "n_benign" in obj and "n_attack" in obj and obj["n_benign"] is not None and obj["n_attack"] is not None:
+            tot = int(obj["n_benign"]) + int(obj["n_attack"])
+            four_dec.add(str(tot))
+            four_dec.add(f"{tot:,}")
+        if "k" in obj and "n" in obj:
+            fracs.add(f"{obj['k']}/{obj['n']}")
         if "total_bypassed" in obj and "total_cases" in obj:
             fracs.add(f"{obj['total_bypassed']}/{obj['total_cases']}")
         if "total_populated_cells" in obj and "theoretical_cells" in obj:
@@ -36,7 +46,7 @@ def collect_allowed_tokens(obj: Any, pcts: set[str], fracs: set[str], four_dec: 
         four_dec.add(f"{obj:.4f}")
 
 
-NON_RESULT_INTEGERS = {"2026", "2025", "500", "9999", "1250", "256"}
+NON_RESULT_INTEGERS = {"2026", "2025", "500", "9999", "1250", "256", "8090", "8501"}
 
 
 def check_doc(path: Path, allowed_pcts: set[str], allowed_fracs: set[str], allowed_4dec: set[str], prd_nums: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -106,6 +116,10 @@ def main() -> None:
 
     collect_allowed_tokens(prd_nums, allowed_pcts, allowed_fracs, allowed_4dec)
     collect_allowed_tokens(readme_nums, allowed_pcts, allowed_fracs, allowed_4dec)
+    for extra_name in ("l2_channel_eval.json", "real_model_defense_summary.json"):
+        extra_path = ROOT / "results" / extra_name
+        if extra_path.exists():
+            collect_allowed_tokens(json.loads(extra_path.read_text(encoding="utf-8")), allowed_pcts, allowed_fracs, allowed_4dec)
     for entry in manual.get("entries", []):
         val = str(entry.get("value", ""))
         if "%" in val:

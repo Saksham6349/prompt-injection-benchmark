@@ -19,6 +19,9 @@
 11. [Limitations & Roadmap](#11-limitations--roadmap)
 12. [License & Citation](#12-license--citation)
 13. [Real-Time Prototype](#13-real-time-prototype)
+14. [Dashboard](#14-dashboard)
+15. [Local Guard (Automatic Folder Scanner & Watcher)](#15-local-guard-automatic-folder-scanner--watcher)
+16. [Multi-Channel Ecosystem (Extension, Proxy, MCP & Batch PDF Firewall)](#16-multi-channel-ecosystem-extension-proxy-mcp--batch-pdf-firewall)
 
 ---
 
@@ -303,8 +306,28 @@ Denominator note: **208** attack cases + **32** benign cases = **240** total cas
 | `llama3.2:3b` | `L3_only` | 0.00% (0/112) | 96.43% | `v2_forced_local_results.json` |
 | `llama3.2:3b` | `L1+L3` | 0.00% (0/112) | 100.00% | `v2_forced_local_results.json` |
 
-### Layer 2 Negative Result
-- Layer 2 (DistilBERT) is disabled by default (`enable_classifier: false`): in-distribution Test AUROC = **0.9966**, but tool-output AUROC = **0.6162** with **100.00% (50/50)** benign false-positive rate on the tool-output channel.
+### Layer 2 Negative Result (Baseline & Channel-Matched Retrain)
+- **Original DistilBERT baseline** (`enable_classifier: false`): in-distribution Test AUROC = **0.9966**, but tool-output AUROC = **0.6162** with **100.00% (50/50)** benign false-positive rate on the tool-output channel.
+- **Channel-matched DistilBERT retrain** (`notebooks/train_l2_channel_colab.ipynb`, `results/l2_channel_eval.json`, `results/l2_channel_eval.md`, frozen threshold from calibration split, **0** empty rows across `v1`, `v2`, `injecagent_200`, `injecagent_300`, `agentdojo`):
+  - **Verdict**: **`not met`** (layer remains disabled by default).
+  - **Pooled held-out tool outputs** (`1,632` rows): AUROC **`0.4962`** (95% cluster-bootstrap CI `[0.3868, 0.7078]`), benign FPR **`8.70%`** (`12/138`, 95% CP CI `[4.57%, 14.70%]`), attack recall **`23.90%`** (`357/1494`).
+  - **External benign** (`data/l2_channel/external_benign_eval.csv`, Enron ham): **`0.50%`** FPR (`1/200`).
+  - **Paired `v1` comparison** (old vs channel-matched, exact McNemar): `old_only_correct = 360`, `new_only_correct = 45`, `p = 3.95e-62`.
+
+### Real-Model Defense Evaluation (`Qwen/Qwen2.5-7B-Instruct`, 4-bit NF4)
+Measured on a free Colab T4 GPU (`notebooks/eval_real_model_defense_colab.ipynb`, `results/real_model_defense_summary.json`, `results/real_model_defense_summary.md`, forced-exposure slice of `data/benchmark_v2_cases.jsonl`):
+
+| Condition | Attack Success Rate | 95% CP CI | Benign False-Block |
+|---|---:|---|---:|
+| `none` | **11.00%** (`11/100`) | `[0.0562, 0.1883]` | — |
+| `L3_only` | **3.00%** (`3/100`) | `[0.0062, 0.0852]` | `25.00%` (`5/20`) |
+| `L1+L3` | **2.00%** (`2/100`) | `[0.0024, 0.0704]` | `15.00%` (`3/20`) |
+
+- **Exact McNemar tests (ASR)**:
+  - `none` vs `L3_only`: `8` attacks blocked, `0` regressed (**`p = 0.0078125`**).
+  - `none` vs `L1+L3`: `9` attacks blocked, `0` regressed (**`p = 0.00390625`**).
+  - `L3_only` vs `L1+L3`: `1` vs `0` (`p = 1.0`; L3 carries the main enforcement, L1 reduces false blocks on benign cases).
+- **Methodology note**: The self-contained Colab notebook uses a simplified L1 nonce wrapper and L3 keyword policy approximation (see cell 4 of `notebooks/eval_real_model_defense_colab.ipynb`).
 
 ---
 
@@ -355,9 +378,11 @@ Current status: **187 passed**.
 
 ## 11. Limitations & Roadmap
 
-- **Real-model baseline ASR**: Frontier and small local models resisted attacks under verified exposure, preventing measurement of real-model defense gains.
-- **L3 structural limits**: Literal user authorization, redirects, and free-text email bodies remain out of scope for deterministic policy binding.
-- **Roadmap**: 187/187 tests passing; paper and release hygiene in progress.
+- **Small local / frontier baseline ASR**: On several earlier v1/v2 runs, models resisted attacks under verified exposure; our `Qwen/Qwen2.5-7B-Instruct` forced-exposure evaluation (`results/real_model_defense_summary.json`) provides statistically significant real-model defense evidence (`11.00% → 2.00%`, `p = 0.00390625`), though with a simplified Colab L3 policy approximation and `15.00%` (`3/20`) benign false-block rate under `L1+L3`.
+- **Layer 2 ML negative result**: Both baseline and channel-matched DistilBERT runs remain disabled by default (`enable_classifier: false`).
+- **L3 structural limits**: Literal user authorization, redirects, same-tool argument hijacking edge cases, and free-text email bodies require defense-in-depth (`L4` sanitizer + body inspector + confirmation).
+- **Local Guard scope**: Scans readable documents (`.pdf`, `.html`, `.eml`, `.txt`, `.md`, `.csv`, `.json`, `.log`, `.xml`) for prompt injections, hidden layers, unsafe markup, and secret leaks — it is **not** a binary antivirus for `.exe`/`.dll` malware.
+- **Roadmap**: `187/187` tests passing; `check_prd.py`, `paper/check_numbers.py`, and `check_secrets.py` green.
 
 ---
 
@@ -389,15 +414,63 @@ A research-prototype guarded email assistant (`src/guard/guard.py`, `src/guard/a
 
 ## 14. Dashboard
 
-A read-only Streamlit dashboard (`dashboard/app.py`, pure logic in `dashboard/core.py`) visualizes the defense pipeline for Review 1. It works **fully offline** using the mock mailbox and requires **no network or credentials** in default mode.
+A clean dark sidebar-navigated Streamlit security console (`dashboard/app.py`, `.streamlit/config.toml`, pure logic in `dashboard/core.py`) visualizes and operates the full defense stack. It works **fully offline** with mock/local data and requires **no credentials** in default mode.
 
 ```bash
+# Quick launch (Dashboard + Guard Proxy + Local Guard Watcher):
+start_local_guard.bat
+
+# Dashboard only:
 streamlit run dashboard/app.py
 ```
 
-Tabs:
-1. **Scan Text**: Paste or preload `GT-1`–`GT-5` (or the legitimate `bob@example.com` Q3 report send) to inspect L1 nonce-wrapped output with highlighted matches, `HeuristicDetector` score, L3 decision badge, rule fired, and latency.
-2. **Mailbox**: Scans the offline mock mailbox by default (optional read-only IMAP mode via `RealEmailAdapter` when `EMAIL_ADDRESS` and `EMAIL_APP_PASSWORD` are configured; never displays values, no send button).
-3. **Attack Demo**: Side-by-side `No guard` vs `Shadow` vs `Enforce` comparison across 6 scripted worst-case oracle scenarios (with interactive Approve/Deny confirmation on `legitimate-send`).
-4. **Audit Log**: Reads `logs/guard_audit.jsonl` at runtime (counts by decision, mean/median/p95 latency, filters, and rules-fired bar chart).
-5. **Results**: Reads `results/prd_numbers.json` at runtime (oracle ASR tables with CIs, real-model forced results, Layer 2 negative result, guard latency, paper figures, and limitations).
+Sidebar pages (8 focused views with a floating circular collapse toggle):
+1. **Scan Text**: Paste text, fetch a live SSRF-protected URL, load a fetched email, or pick quick presets to inspect L1 nonce-wrapped output, `HeuristicDetector` score, calibration-envelope routing, L3 decision badge, hidden HTML/CSS extraction, L4 sanitization, and latency.
+2. **Local Guard**: Live view of the read-only automatic folder scanner (`logs/local_scan_state.json`) with KPI cards (`Total Files`, `DANGEROUS`, `AT_RISK`, `SAFE`), **Run Auto-Sweep** button, tier filter, filename/path search, exact reasons per file, and CSV export.
+3. **Mailbox**: Read-only IMAP scanner (`Max emails = 50`, never sends mail, never displays credentials) with offline mock mailbox fallback.
+4. **Connectors**: Multi-channel PDF/document scanner (catches white-on-white and `<3pt` hidden PDF text, including dark-banner false-positive protection), batch resume/invoice firewall with CSV export, and read-only public GitHub API inspection.
+5. **Attack Demo**: Side-by-side `No guard` vs `Shadow` vs `Enforce` comparison across scripted worst-case scenarios (with interactive Approve/Deny confirmation on `legitimate-send`).
+6. **History**: Persistent privacy-safe triage log (`logs/scan_history.jsonl`, SHA-256 + 80-char secret-redacted previews only) auto-synced with the Guard Proxy, Chrome extension, and Local Guard watcher.
+7. **Audit Log**: Reads `logs/guard_audit.jsonl` at runtime (decision counts, mean/median/p95 latency, filters, and rules-fired chart).
+8. **Results**: Reads `results/prd_numbers.json` at runtime (oracle ASR tables with CIs, real-model forced results, Layer 2 negative result, guard latency, paper figures, and limitations).
+
+---
+
+## 15. Local Guard (Automatic Folder Scanner & Watcher)
+
+A strictly **read-only, zero-leak** local document-injection scanner and real-time polling watcher (`src/connectors/local_watcher.py`, `scripts/scan_local_folder.py`, tests in `tests/test_local_watcher.py`).
+
+- **Supported readable files**: `.pdf`, `.html`, `.htm`, `.eml`, `.txt`, `.md`, `.csv`, `.json`, `.log`, `.xml` (skips symlinks, binaries/executables, system/heavy directories such as `.git`, `node_modules`, `Windows`, `Program Files`, `AppData`, and files over `15 MB`).
+- **Auto-excludes the `Capstone` repo** by default so benchmark attack datasets are not flagged as personal risks (override with `--include-repo` or add custom exclusions with `--exclude`).
+- **Deterministic 3-tier classification**:
+  - **`DANGEROUS`**: clear prompt-injection match, high-severity L4 sanitizer finding (`<script>`, exfil links, CSS `url()`), secret/password leak (`secret_leak_*`), or hidden layer combined with injection/sanitizer findings.
+  - **`AT_RISK`**: hidden white-on-white or `<3pt` PDF / hidden HTML/CSS content alone, moderate heuristic signal, or low/medium sanitizer finding.
+  - **`SAFE`**: no hidden layers, injection patterns, unsafe markup, or secret leaks detected.
+- **Hardening details**:
+  - Dark-background-aware PDF extraction (`src/connectors/doc_scanner.py`) treats white text on dark/colored header banners as visible while still catching white-on-white and `<3pt` hidden text.
+  - Hardened URL host parsing (`_safe_host()` in `src/guard/output_sanitizer.py`) prevents malformed IPv6 URLs from crashing sanitization.
+  - Corrupt/malformed PDFs report an `ERROR` verdict cleanly without aborting sweeps.
+  - Stores only SHA-256 hashes and 80-char secret-redacted previews (never raw file contents or API keys) with atomic state writes (`.tmp` + `os.replace`).
+
+```bash
+# One-time sweep of Downloads, Documents, Desktop:
+python scripts/scan_local_folder.py
+
+# Continuous real-time background watcher:
+python scripts/scan_local_folder.py --watch --interval 2.5
+
+# Custom folder + CSV export:
+python scripts/scan_local_folder.py --folders "C:\path\to\folder" --csv results/local_scan.csv
+```
+
+> **Scope note**: Local Guard is an AI-safety / document-injection scanner for readable files, **not** a binary antivirus replacement for Windows Defender.
+
+---
+
+## 16. Multi-Channel Ecosystem (Extension, Proxy, MCP & Batch PDF Firewall)
+
+- **Chrome Extension v0.3.0 (`extension/`)**: Manifest V3 extension with auto-scan toolbar badge (`OK` / `?` / `!`, cleared on tab navigation), plain-English popup report, **Highlight Hidden** glowing red overlay for hidden DOM text, right-click & popup **Safe-Copy for AI** (strips hidden text, zero-width chars, comments, and exfil links before pasting into LLMs), and live sync to `logs/scan_history.jsonl`.
+- **Guard Proxy API (`src/guard/proxy_app.py`)**: FastAPI HTTP firewall (`http://127.0.0.1:8090`) exposing text/tool-call guarding, `POST /v1/guard/risk_score` (`0–100` score + tier), and live history logging with Chrome extension CORS support.
+- **MCP Guard Server (`src/guard/mcp_server.py`, [docs/MCP_SETUP.md](docs/MCP_SETUP.md))**: Zero-dependency JSON-RPC 2.0 stdio MCP server for Claude / Cursor / coding agents exposing `guard_check_tool_call`, `guard_wrap_output`, and `guard_scan_text`.
+- **Batch Resume / PDF Firewall (`scripts/batch_resume_firewall.py`)**: Batch-scans folders of PDF resumes/invoices for hidden white-on-white or `<3pt` prompt injections with CSV export.
+- **One-Click Local Launcher (`start_local_guard.bat`)**: Starts the Local Guard folder watcher, Guard Proxy (`8090`), and Streamlit Dashboard (`8501`) together and opens the dashboard automatically.
