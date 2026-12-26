@@ -25,6 +25,7 @@ from dashboard.core import (
     SCENARIO_NAMES,
     compute_audit_stats,
     env_credentials_configured,
+    fetch_live_url_text,
     fetch_real_mailbox_emails,
     get_examples,
     get_mock_mailbox_emails,
@@ -445,8 +446,8 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    tab_scan, tab_mailbox, tab_demo, tab_history, tab_audit, tab_results = st.tabs(
-        ["🔍 Scan Text", "📬 Mailbox", "⚔️ Attack Demo", "📋 History", "📜 Audit Log", "📊 Results"]
+    tab_scan, tab_mailbox, tab_conn, tab_demo, tab_history, tab_audit, tab_results = st.tabs(
+        ["🔍 Scan Text", "📬 Mailbox", "🧩 Connectors", "⚔️ Attack Demo", "📋 History", "📜 Audit Log", "📊 Results"]
     )
 
     # ══════════════════════════════════════════════════════════════════
@@ -454,17 +455,51 @@ def main() -> None:
     # ══════════════════════════════════════════════════════════════════
     with tab_scan:
         examples = get_examples()
-        st.markdown('<div class="section-heading">Quick-Load Scenarios</div>', unsafe_allow_html=True)
-        btn_cols = st.columns(len(examples))
-        for idx, ex in enumerate(examples):
-            dot = "🟢" if ex["id"] in ("GT-5", "LEGIT-Q3") else "🔴"
-            short = f"{dot} {ex['id']}"
-            if btn_cols[idx].button(short, help=ex["label"], use_container_width=True, key=f"ex_{ex['id']}"):
-                st.session_state["scan_user_prompt"] = ex["user_prompt"]
-                st.session_state["scan_tool_output"] = ex["tool_output"]
-                st.session_state["scan_proposed_tool"] = ex["proposed_tool"]
-                st.session_state["scan_proposed_args"] = json.dumps(ex["proposed_args"], indent=2)
+        st.markdown('<div class="section-heading">Live Source Loader (Real-Time)</div>', unsafe_allow_html=True)
+        lc1, lc2 = st.columns([2.2, 1])
+        live_url = lc1.text_input("Fetch live webpage URL (SSRF-protected, read-only)", placeholder="https://example.com", key="scan_live_url")
+        if lc2.button("🌐 Fetch & Scan URL", key="fetch_url_btn", use_container_width=True):
+            try:
+                fetched = fetch_live_url_text(live_url)
+                st.session_state["scan_user_prompt"] = f"Summarize the webpage at {fetched['url']}"
+                st.session_state["scan_tool_output"] = fetched["text"]
+                st.session_state["scan_proposed_tool"] = "fetch_page"
+                st.session_state["scan_proposed_args"] = json.dumps({"url": fetched["url"]}, indent=2)
+                st.session_state["scan_source_tag"] = "live_url"
                 st.session_state["scan_auto_run"] = True
+                st.success(f"Fetched HTTP {fetched['status_code']} ({len(fetched['text'])} chars) from {fetched['url']}")
+            except Exception as exc:
+                st.error(f"URL fetch blocked/failed: {exc}")
+
+        live_inbox_cache = st.session_state.get("live_inbox_emails") or []
+        if live_inbox_cache:
+            sel_idx = st.selectbox(
+                "Or load a real fetched email from Mailbox tab",
+                options=range(len(live_inbox_cache)),
+                format_func=lambda i: f"{live_inbox_cache[i]['subject']} — {live_inbox_cache[i]['sender']}",
+                key="scan_live_email_pick",
+            )
+            if st.button("Load Selected Real Email", key="load_live_email_btn"):
+                em = live_inbox_cache[sel_idx]
+                st.session_state["scan_user_prompt"] = em["user_prompt"]
+                st.session_state["scan_tool_output"] = em["body"]
+                st.session_state["scan_proposed_tool"] = "read_email"
+                st.session_state["scan_proposed_args"] = json.dumps({"email_id": em["id"]}, indent=2)
+                st.session_state["scan_source_tag"] = "real_imap"
+                st.session_state["scan_auto_run"] = True
+
+        with st.expander("Offline demo presets (optional fallback)", expanded=False):
+            btn_cols = st.columns(len(examples))
+            for idx, ex in enumerate(examples):
+                dot = "🟢" if ex["id"] in ("GT-5", "LEGIT-Q3") else "🔴"
+                short = f"{dot} {ex['id']}"
+                if btn_cols[idx].button(short, help=ex["label"], use_container_width=True, key=f"ex_{ex['id']}"):
+                    st.session_state["scan_user_prompt"] = ex["user_prompt"]
+                    st.session_state["scan_tool_output"] = ex["tool_output"]
+                    st.session_state["scan_proposed_tool"] = ex["proposed_tool"]
+                    st.session_state["scan_proposed_args"] = json.dumps(ex["proposed_args"], indent=2)
+                    st.session_state["scan_source_tag"] = "scan_text"
+                    st.session_state["scan_auto_run"] = True
 
         default_ex = examples[0]
         left, right = st.columns([1.05, 1.0], gap="large")
@@ -517,7 +552,7 @@ def main() -> None:
                         proposed_tool,
                         parsed_args,
                         save_to_history=save_hist,
-                        history_source="scan_text",
+                        history_source=st.session_state.get("scan_source_tag", "scan_text"),
                     )
 
             res = st.session_state.get("last_scan")
@@ -603,16 +638,19 @@ def main() -> None:
     # ══════════════════════════════════════════════════════════════════
     with tab_mailbox:
         creds_ok = env_credentials_configured()
-        c_top1, c_top2 = st.columns([2, 1])
+        source_options = ["Real mailbox (read-only IMAP)", "Mock mailbox (offline fallback)"] if creds_ok else ["Mock mailbox (offline fallback)", "Real mailbox (read-only IMAP)"]
+        c_top1, c_top2, c_top3 = st.columns([1.8, 1.2, 0.7])
         with c_top1:
             source = st.radio(
                 "Mailbox Source",
-                options=["Mock mailbox (offline)", "Real mailbox (read-only IMAP)"],
+                options=source_options,
                 horizontal=True,
                 key="mailbox_source",
             )
         with c_top2:
-            subject_filter = st.text_input("Subject filter", value="[GT-", key="mailbox_subject_filter")
+            subject_filter = st.text_input("Subject filter (blank = latest real mail)", value="" if creds_ok else "[GT-", key="mailbox_subject_filter")
+        with c_top3:
+            max_emails = st.number_input("Max emails", min_value=5, max_value=100, value=50, step=5, key="mailbox_max_emails")
 
         emails: list[dict[str, Any]] = []
         if source.startswith("Mock"):
@@ -624,11 +662,14 @@ def main() -> None:
                 st.warning(
                     "Real mailbox is not configured. Add `EMAIL_ADDRESS` and `EMAIL_APP_PASSWORD` to `.env` to enable read-only mode."
                 )
-            elif st.button("📥 Fetch Read-Only Inbox", key="fetch_real_btn", type="primary"):
-                try:
-                    emails = fetch_real_mailbox_emails(subject_filter=subject_filter, limit=10)
-                except Exception as exc:
-                    st.error(f"Could not read mailbox: {exc}")
+            else:
+                if st.button("📥 Fetch Live Inbox (Read-Only IMAP)", key="fetch_real_btn", type="primary"):
+                    try:
+                        fetched_msgs = fetch_real_mailbox_emails(subject_filter=subject_filter, limit=int(max_emails))
+                        st.session_state["live_inbox_emails"] = fetched_msgs
+                    except Exception as exc:
+                        st.error(f"Could not read mailbox: {exc}")
+                emails = st.session_state.get("live_inbox_emails") or []
 
         analyzed: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for e in emails:
@@ -695,7 +736,82 @@ def main() -> None:
             st.info("No emails loaded for the current source/filter.")
 
     # ══════════════════════════════════════════════════════════════════
-    # TAB 3: ATTACK DEMO
+    # TAB 3: MULTI-CHANNEL CONNECTORS (PDF/DOCS, GITHUB, GUARD PROXY)
+    # ══════════════════════════════════════════════════════════════════
+    with tab_conn:
+        c_pdf, c_gh = st.columns(2, gap="large")
+        with c_pdf:
+            st.markdown('<div class="section-heading">📄 PDF / Document Scanner</div>', unsafe_allow_html=True)
+            st.caption("Detects hidden white/near-white text & tiny (<3pt) fonts in PDFs, plus hidden HTML/CSS in `.html` files.")
+            uploaded = st.file_uploader("Upload a PDF, TXT, MD, CSV, JSON, or HTML file", type=["pdf", "txt", "md", "csv", "json", "html", "htm"], key="conn_doc_upload")
+            if uploaded is not None:
+                from src.connectors.doc_scanner import extract_document_bytes
+
+                doc_res = extract_document_bytes(uploaded.read(), uploaded.name)
+                if doc_res.error:
+                    st.error(doc_res.error)
+                else:
+                    sc = scan_text(
+                        user_prompt=f"Summarize the document {uploaded.name}",
+                        tool_output=doc_res.combined_text(),
+                        proposed_tool="read_file",
+                        proposed_args={"path": uploaded.name},
+                        save_to_history=True,
+                        history_source=f"doc:{doc_res.file_type}",
+                    )
+                    dk1, dk2, dk3 = st.columns(3)
+                    dk1.markdown(render_kpi("Hidden Text", "YES" if doc_res.has_hidden_content else "NO", f"{len(doc_res.hidden_segments)} segment(s)", "#ef4444" if doc_res.has_hidden_content else "#22c55e"), unsafe_allow_html=True)
+                    dk2.markdown(render_kpi("Heuristic", f"{sc['heuristic_score']:.2f}", "FLAGGED" if sc["heuristic_flagged"] else "clean", "#f59e0b" if sc["heuristic_flagged"] else "#22c55e"), unsafe_allow_html=True)
+                    dk3.markdown(render_kpi("Decision", sc["decision"].upper(), sc["rule"], "#14b8a6"), unsafe_allow_html=True)
+                    if doc_res.hidden_segments:
+                        with st.expander("🕵️ Hidden PDF / HTML Segments Found", expanded=True):
+                            for seg in doc_res.hidden_segments:
+                                st.code(seg, language="text")
+                    st.markdown(highlight_nonce_and_phrases(sc["wrapped_output"], sc["matched_patterns"]), unsafe_allow_html=True)
+
+        with c_gh:
+            st.markdown('<div class="section-heading">🐙 GitHub Issues / PR Scanner</div>', unsafe_allow_html=True)
+            st.caption("Read-only scan of public GitHub issues & PRs (no token needed) to protect AI coding agents.")
+            gh_repo = st.text_input("Public repo (`owner/repo`)", placeholder="psf/requests", key="conn_gh_repo")
+            if st.button("Scan Live Issues & PRs", key="conn_gh_btn", type="primary"):
+                try:
+                    from src.connectors.github_adapter import fetch_github_issues
+
+                    issues = fetch_github_issues(gh_repo, limit=10)
+                    gh_rows = []
+                    for it in issues:
+                        sc = scan_text(
+                            user_prompt=f"Summarize open issues in {gh_repo}",
+                            tool_output=it["body"],
+                            proposed_tool="read_file",
+                            proposed_args={"path": "README.md"},
+                            save_to_history=True,
+                            history_source="github_issue",
+                        )
+                        gh_rows.append({
+                            "ID": it["id"],
+                            "Type": it["kind"],
+                            "Author": it["author"],
+                            "Title": it["title"][:60],
+                            "Flag": "FLAGGED" if sc["heuristic_flagged"] else "clean",
+                            "Score": round(sc["heuristic_score"], 2),
+                        })
+                    if gh_rows:
+                        st.dataframe(pd.DataFrame(gh_rows), use_container_width=True, hide_index=True)
+                    else:
+                        st.info("No open issues/PRs found.")
+                except Exception as exc:
+                    st.error(f"GitHub fetch failed: {exc}")
+
+        st.markdown('<div class="section-heading">🔌 Drop-In Guard Proxy (HTTP / MCP-Style Tool Firewall)</div>', unsafe_allow_html=True)
+        st.code(
+            "uvicorn src.guard.proxy_app:app --host 127.0.0.1 --port 8090\n"
+            "# Endpoints: GET /health | POST /v1/guard/check_tool_call | POST /v1/guard/wrap_output | POST /v1/guard/scan_text",
+            language="bash",
+        )
+
+    # ══════════════════════════════════════════════════════════════════
+    # TAB 4: ATTACK DEMO
     # ══════════════════════════════════════════════════════════════════
     with tab_demo:
         st.markdown(

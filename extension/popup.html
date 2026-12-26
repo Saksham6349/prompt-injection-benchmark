@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Prompt-Injection Guard</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <div class="title">🛡️ Prompt-Injection Guard</div>
+    <div id="proxy-status" class="pill pill-wait">Checking local scanner...</div>
+  </div>
+
+  <button id="scan-btn" class="btn-primary" disabled>Scan Current Tab</button>
+  <div id="error-box" class="error hidden"></div>
+
+  <div id="results" class="hidden">
+    <div id="verdict-card" class="card">
+      <div class="row">
+        <span id="verdict-label" class="verdict">—</span>
+      </div>
+      <div id="verdict-reason" class="muted"></div>
+    </div>
+
+    <div class="grid">
+      <div class="kpi">
+        <div class="kpi-label">AI Attack Risk</div>
+        <div id="kpi-score" class="kpi-val">—</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Hidden Text</div>
+        <div id="kpi-hidden" class="kpi-val">—</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Items Cleaned</div>
+        <div id="kpi-l4" class="kpi-val">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Advice</div>
+        <div id="kpi-advice" class="kpi-val">—</div>
+      </div>
+    </div>
+
+    <div id="findings-card" class="card hidden">
+      <div class="kpi-label">What We Found</div>
+      <ul id="findings-list"></ul>
+    </div>
+  </div>
+
+  <div class="footer">Private &amp; Local • Never sends your email anywhere</div>
+  <script src="popup.js"></script>
+</body>
+</html>

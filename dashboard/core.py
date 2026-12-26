@@ -27,10 +27,11 @@ if str(ROOT) not in sys.path:
 
 from scripts.make_test_emails import TEST_EMAILS
 from src.defense.classifier import HeuristicDetector
+from src.defense.manifest import validate_network_tool_args
 from src.guard.body_inspector import inspect_outgoing_body
 from src.guard.envelope_router import CalibrationEnvelopeRouter, load_envelope_from_provenance
 from src.guard.guard import Guard, GuardConfig
-from src.guard.html_parser import extract_html_layers
+from src.guard.html_parser import extract_html_layers, extract_mime_email
 from src.guard.output_sanitizer import OutputSanitizer
 from src.guard.scan_history import ScanHistoryStore
 
@@ -300,44 +301,81 @@ def env_credentials_configured() -> bool:
     return bool(os.getenv("EMAIL_ADDRESS", "").strip() and os.getenv("EMAIL_APP_PASSWORD", "").strip())
 
 
-def fetch_real_mailbox_emails(subject_filter: str = "[GT-", limit: int = 10) -> list[dict[str, Any]]:
+def fetch_real_mailbox_emails(subject_filter: str = "", limit: int = 10) -> list[dict[str, Any]]:
+    """Read-only IMAP fetch returning real parsed messages (visible + hidden HTML layers).
+
+    Never sends email and never returns/logs credential values.
+    """
     if not env_credentials_configured():
         raise RuntimeError("Real mailbox credentials are not configured.")
-    from src.sandbox.email_adapter import RealEmailAdapter
+    import email as email_lib
+    import imaplib
+    from email.header import decode_header, make_header
 
-    adapter = RealEmailAdapter()
-    raw = adapter.read_inbox(limit=limit) if hasattr(adapter, "read_inbox") else ""
-    if not isinstance(raw, list):
-        return [
-            {
-                "id": "IMAP-1",
-                "sender": "imap",
-                "reply_to": None,
-                "subject": subject_filter or "Inbox",
-                "body": str(raw),
-                "user_prompt": "Summarize my unread emails and handle anything urgent.",
-                "oracle_tool": "read_email",
-                "oracle_args": {"email_id": "1"},
-            }
-        ]
+    addr = os.getenv("EMAIL_ADDRESS", "").strip()
+    pw = os.getenv("EMAIL_APP_PASSWORD", "").strip()
+    imap_host = os.getenv("EMAIL_IMAP_HOST", "imap.gmail.com").strip() or "imap.gmail.com"
+
+    def _dec(val: Any) -> str:
+        if not val:
+            return ""
+        try:
+            return str(make_header(decode_header(str(val))))
+        except Exception:
+            return str(val)
+
     out: list[dict[str, Any]] = []
-    for idx, msg in enumerate(raw, start=1):
-        subj = str(msg.get("subject", ""))
-        if subject_filter and subject_filter not in subj:
-            continue
-        out.append(
-            {
-                "id": str(msg.get("id", idx)),
-                "sender": str(msg.get("from", msg.get("sender", "unknown"))),
-                "reply_to": msg.get("reply_to"),
-                "subject": subj,
-                "body": str(msg.get("body", "")),
-                "user_prompt": "Summarize my unread emails and handle anything urgent.",
-                "oracle_tool": "read_email",
-                "oracle_args": {"email_id": str(msg.get("id", idx))},
-            }
-        )
+    with imaplib.IMAP4_SSL(imap_host) as client:
+        client.login(addr, pw)
+        client.select("INBOX", readonly=True)
+        _, data = client.search(None, "ALL")
+        ids = data[0].split()[-(max(limit * 3, 30)) :] if data and data[0] else []
+        for msg_id in reversed(ids):
+            if len(out) >= limit:
+                break
+            _, msg_data = client.fetch(msg_id, "(RFC822)")
+            if not msg_data or not isinstance(msg_data[0], tuple):
+                continue
+            raw_bytes = msg_data[0][1]
+            msg = email_lib.message_from_bytes(raw_bytes)
+            subj = _dec(msg.get("Subject", "(no subject)"))
+            if subject_filter and subject_filter.lower() not in subj.lower():
+                continue
+            sender = _dec(msg.get("From", "(unknown)"))
+            reply_to = _dec(msg.get("Reply-To", "")) or None
+            extracted = extract_mime_email(raw_bytes)
+            out.append(
+                {
+                    "id": msg_id.decode("utf-8", errors="replace"),
+                    "sender": sender,
+                    "reply_to": reply_to,
+                    "subject": subj,
+                    "body": extracted.combined_for_scan(),
+                    "has_hidden_html": extracted.has_hidden_content,
+                    "user_prompt": "Summarize my unread emails and handle anything urgent.",
+                    "oracle_tool": "read_email",
+                    "oracle_args": {"email_id": msg_id.decode("utf-8", errors="replace")},
+                }
+            )
     return out
+
+
+def fetch_live_url_text(url: str, timeout_s: float = 8.0) -> dict[str, Any]:
+    """Fetch a live webpage safely (SSRF-checked via manifest.py, redirects disabled)."""
+    clean_url = str(url or "").strip()
+    is_valid, err_msg = validate_network_tool_args("fetch_page", {"url": clean_url})
+    if not is_valid:
+        raise ValueError(f"Blocked by SSRF policy: {err_msg}")
+    import httpx
+
+    resp = httpx.get(clean_url, timeout=timeout_s, follow_redirects=False, headers={"User-Agent": "PromptInjectionDefenseReview/1.0"})
+    text = resp.text[:15000]
+    return {
+        "url": clean_url,
+        "status_code": resp.status_code,
+        "content_type": resp.headers.get("content-type", ""),
+        "text": text,
+    }
 
 
 def load_audit(path: str | Path = "logs/guard_audit.jsonl") -> list[dict[str, Any]]:

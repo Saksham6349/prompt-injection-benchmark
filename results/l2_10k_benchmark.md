@@ -1,5 +1,7 @@
 # Channel-Matched 10k+ Multi-Model ML Benchmark
 
+> **CRITICAL DATA-QUALITY NOTE (2026-12-26):** Post-run audit discovered that `load_held_out_cases()` extracted empty strings (`""`) for all **138** benign benchmark rows (`v1`: 50, `v2`: 56, `agentdojo`: 32). Therefore, the `0/138` held-out benign FPR and held-out AUROC numbers below are **INVALID** for benign-vs-attack discrimination. Only the **non-empty** rows are valid: **`external_benign_eval.csv` (500 real disjoint Enron ham emails)** (`tfidf_calibrated_linearsvc`: **`2/500 = 0.40%` FPR**), `validation.csv` AUROCs, and held-out **attack recall** (`34.94%–42.17%`).
+
 > **EXPLORATORY DEVIATION:** Scored on the same held-out benchmark sets as the pre-registered DistilBERT experiment (see `docs/prereg.md` Deviation Log, `2026-12-21`). Do not cite as a pristine confirmatory holdout result.
 
 - **Dataset size:** `15331` rows (cluster-disjoint, length-matched, `0` leakage)
