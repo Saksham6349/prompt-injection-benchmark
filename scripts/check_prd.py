@@ -116,7 +116,7 @@ def main() -> None:
 
     collect_allowed_tokens(prd_nums, allowed_pcts, allowed_fracs, allowed_4dec)
     collect_allowed_tokens(readme_nums, allowed_pcts, allowed_fracs, allowed_4dec)
-    for extra_name in ("l2_channel_eval.json", "real_model_defense_summary.json"):
+    for extra_name in ("l2_channel_eval.json", "l2_10k_benchmark.json", "real_model_defense_summary.json", "real_model_defense_v2_summary.json"):
         extra_path = ROOT / "results" / extra_name
         if extra_path.exists():
             collect_allowed_tokens(json.loads(extra_path.read_text(encoding="utf-8")), allowed_pcts, allowed_fracs, allowed_4dec)

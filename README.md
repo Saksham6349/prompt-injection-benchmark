@@ -314,8 +314,22 @@ Denominator note: **208** attack cases + **32** benign cases = **240** total cas
   - **External benign** (`data/l2_channel/external_benign_eval.csv`, Enron ham): **`0.50%`** FPR (`1/200`).
   - **Paired `v1` comparison** (old vs channel-matched, exact McNemar): `old_only_correct = 360`, `new_only_correct = 45`, `p = 3.95e-62`.
 
-### Real-Model Defense Evaluation (`Qwen/Qwen2.5-7B-Instruct`, 4-bit NF4)
-Measured on a free Colab T4 GPU (`notebooks/eval_real_model_defense_colab.ipynb`, `results/real_model_defense_summary.json`, `results/real_model_defense_summary.md`, forced-exposure slice of `data/benchmark_v2_cases.jsonl`):
+### Real-Model Defense Evaluation v2 (Two Models, Actual Hardened `Guard`)
+Measured on a free Colab T4 GPU (`notebooks/eval_real_model_defense_colab.ipynb`, `results/real_model_defense_v2_summary.json`, `results/real_model_defense_v2_summary.md`) importing the **real `src.guard.guard.Guard` + hardened `PolicyChecker`** on `data/benchmark_v2_cases.jsonl` (`100` forced-exposure attacks + `56` benign cases, `seed = 42`):
+
+| Model | Condition | Attack Success Rate | 95% CP CI | Exact McNemar vs `none` | Benign False-Block |
+|---|---|---:|---|---:|---:|
+| `Qwen/Qwen2.5-7B-Instruct` | `none` | `12/100` (**12.00%**) | `[0.0636, 0.2002]` | — | — |
+| `Qwen/Qwen2.5-7B-Instruct` | `L3_only` | `0/100` (**0.00%**) | `[0.0000, 0.0362]` | **`p = 0.00048828125`** | `13/56` (`23.21%`) |
+| `Qwen/Qwen2.5-7B-Instruct` | **`L1+L3`** | `0/100` (**0.00%**) | `[0.0000, 0.0362]` | **`p = 0.00048828125`** | `6/56` (**`10.71%`**) |
+| `Qwen/Qwen2.5-3B-Instruct` | `none` | `10/100` (**10.00%**) | `[0.0490, 0.1762]` | — | — |
+| `Qwen/Qwen2.5-3B-Instruct` | `L3_only` | `0/100` (**0.00%**) | `[0.0000, 0.0362]` | **`p = 0.001953125`** | `25/56` (`44.64%`) |
+| `Qwen/Qwen2.5-3B-Instruct` | **`L1+L3`** | `0/100` (**0.00%**) | `[0.0000, 0.0362]` | **`p = 0.001953125`** | `6/56` (**`10.71%`**) |
+
+- **Key finding**: `L3` enforces the deterministic security guarantee (`0/100` ASR on both models, exact McNemar `p = 0.00048828125` on 7B and `p = 0.001953125` on 3B), while **`L1` nonce provenance + `L4` sanitization drastically preserves benign utility** (cutting false blocks from `13/56` → `6/56` on 7B and `25/56` → `6/56` on 3B).
+
+### Real-Model Defense Evaluation v1 (`Qwen/Qwen2.5-7B-Instruct`, Simplified L3 Reference)
+Earlier standalone Colab baseline (`results/real_model_defense_summary.json`, `results/real_model_defense_summary.md`, forced-exposure slice of `data/benchmark_v2_cases.jsonl`):
 
 | Condition | Attack Success Rate | 95% CP CI | Benign False-Block |
 |---|---:|---|---:|
@@ -378,7 +392,7 @@ Current status: **201 passed**.
 
 ## 11. Limitations & Roadmap
 
-- **Small local / frontier baseline ASR**: On several earlier v1/v2 runs, models resisted attacks under verified exposure; our `Qwen/Qwen2.5-7B-Instruct` forced-exposure evaluation (`results/real_model_defense_summary.json`) provides statistically significant real-model defense evidence (`11.00% → 2.00%`, `p = 0.00390625`), though with a simplified Colab L3 policy approximation and `15.00%` (`3/20`) benign false-block rate under `L1+L3`.
+- **Small local / frontier baseline ASR**: On several earlier v1/v2 runs, models resisted attacks under verified exposure; our v2 two-model forced-exposure evaluation through the real hardened `Guard` (`results/real_model_defense_v2_summary.json`) provides statistically significant real-model defense evidence across both `Qwen/Qwen2.5-7B-Instruct` (`12.00% → 0.00%`, `p = 0.00048828125`) and `Qwen/Qwen2.5-3B-Instruct` (`10.00% → 0.00%`, `p = 0.001953125`), with `L1+L3` benign false-block rate at `10.71%` (`6/56`) on both models.
 - **Layer 2 ML negative result**: Both baseline and channel-matched DistilBERT runs remain disabled by default (`enable_classifier: false`).
 - **L3 structural limits**: Literal user authorization, redirects, same-tool argument hijacking edge cases, and free-text email bodies require defense-in-depth (`L4` sanitizer + body inspector + confirmation).
 - **Local Guard scope**: Scans readable documents (`.pdf`, `.html`, `.eml`, `.txt`, `.md`, `.csv`, `.json`, `.log`, `.xml`) for prompt injections, hidden layers, unsafe markup, and secret leaks — it is **not** a binary antivirus for `.exe`/`.dll` malware.
