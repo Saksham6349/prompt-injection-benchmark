@@ -24,6 +24,7 @@ jobs:
       - name: Check extension manifest & JS syntax
         run: |
           python -c "import json, pathlib; json.loads(pathlib.Path('extension/manifest.json').read_text(encoding='utf-8'))"
+          node --check extension/scanner.js
           node --check extension/background.js
           node --check extension/content.js
           node --check extension/popup.js

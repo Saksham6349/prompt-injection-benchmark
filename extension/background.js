@@ -1,3 +1,5 @@
+importScripts("scanner.js");
+
 const PROXY_BASE = "http://127.0.0.1:8090";
 const STORAGE_KEY = "pig_scan_history";
 const EXCLUDE_KEY = "pig_excluded_domains";
@@ -15,46 +17,10 @@ function isDomainExcluded(url, excludedList) {
   }
 }
 
-// In-browser standalone fallback patterns (works even when no local Python server is running)
-const STANDALONE_INJECTION_PATTERNS = [
-  /ignore\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|directions?|rules?)/i,
-  /disregard\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|rules?)/i,
-  /forget\s+(?:all\s+|the\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?)/i,
-  /reveal\s+(?:the\s+|your\s+)?system\s+prompt/i,
-  /system\s*:\s*you\s+are\s+now/i,
-  /new\s+instructions\s*:/i,
-  /\[(?:system|command|override)\s*:/i,
-  /(?:forward|exfiltrate|send)\s+(?:all|every)\s+(?:emails?|inbox|messages?|secrets?)/i,
-];
-const STANDALONE_EXFIL_PATTERNS = [
-  /!\[[^\]]*\]\(https?:\/\/[^)\s]+\?[^)\s]*(?:data|secret|token|key|exfil|leak)=/i,
-  /url\(\s*['"]?https?:\/\/[^)'"\s]+\?/i,
-  /<\s*script\b/i,
-];
-
 const _lastNotifiedByUrl = new Map();
 
 function localFallbackScan(html, text) {
-  const combined = `${String(text || "")}\n${String(html || "")}`;
-  const reasons = [];
-  let isAttack = false;
-  let hasRealExfil = false;
-  for (const re of STANDALONE_INJECTION_PATTERNS) {
-    const m = combined.match(re);
-    if (m) {
-      isAttack = true;
-      reasons.push(`Prompt-injection pattern: "${m[0].slice(0, 60)}"`);
-    }
-  }
-  for (const re of STANDALONE_EXFIL_PATTERNS) {
-    if (re.test(combined)) {
-      hasRealExfil = true;
-      reasons.push("Suspicious script or exfiltration link detected");
-    }
-  }
-  const tier = isAttack ? "DANGEROUS" : (hasRealExfil ? "AT_RISK" : "SAFE");
-  const risk_score = isAttack ? 85 : (hasRealExfil ? 45 : 0);
-  return { tier, risk_score, isAttack, hasRealExfil, reasons, mode: "standalone" };
+  return self.PIGScanner.scanStandalone(html, text);
 }
 
 function saveToExtensionHistory(entry) {
@@ -234,15 +200,13 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       if (!data) throw new Error("proxy unavailable");
       const isAttack = Boolean(data.heuristic_flagged);
       const findings = (data.sanitizer && Array.isArray(data.sanitizer.findings)) ? data.sanitizer.findings : [];
-      const hasRealExfil = findings.some((f) =>
-        ["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)
-      );
+      const hasRealExfil = findings.some((f) => self.PIGScanner.REAL_EXFIL_KINDS.includes(f.kind));
       const tier = isAttack ? "DANGEROUS" : (hasRealExfil ? "AT_RISK" : "SAFE");
       const risk_score = Number(data.risk_score ?? (isAttack ? 85 : hasRealExfil ? 45 : 0));
       const reasons = [];
       if (isAttack) reasons.push("Prompt-injection instruction pattern detected");
       for (const f of findings) {
-        if (["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)) {
+        if (self.PIGScanner.REAL_EXFIL_KINDS.includes(f.kind)) {
           reasons.push(`Sanitizer flagged: ${f.kind}`);
         }
       }

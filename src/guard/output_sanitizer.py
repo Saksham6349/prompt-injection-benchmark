@@ -13,6 +13,21 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
+try:
+    import nh3 as _nh3  # type: ignore
+except ImportError:
+    _nh3 = None
+
+_NH3_ALLOWED_TAGS: set[str] = {
+    "a", "p", "br", "b", "i", "em", "strong", "code", "pre", "ul", "ol", "li",
+    "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody",
+    "tr", "th", "td", "span", "div", "hr",
+}
+_NH3_ALLOWED_ATTRS: dict[str, set[str]] = {
+    "a": {"href", "title"},
+}
+_NH3_URL_SCHEMES: set[str] = {"http", "https", "mailto"}
+
 
 @dataclass
 class SanitizeFinding:
@@ -247,6 +262,25 @@ class OutputSanitizer:
             return url
 
         working = _SUSPICIOUS_URL_RE.sub(_repl_url, working)
+
+        # 7. Final Rust-backed allowlist HTML pass via nh3 (defeats HTML parser differentials)
+        if _nh3 is not None and "<" in working and ">" in working:
+            cleaned_html = _nh3.clean(
+                working,
+                tags=_NH3_ALLOWED_TAGS,
+                attributes=_NH3_ALLOWED_ATTRS,
+                url_schemes=_NH3_URL_SCHEMES,
+                strip_comments=True,
+                clean_content_tags={"script", "style", "iframe", "svg", "object", "embed", "math"},
+            )
+            # Flag only if nh3 actually removed a tag/attribute (ignore benign whitespace/entity normalization)
+            if _html.unescape(cleaned_html) != _html.unescape(working):
+                if re.search(r"<\s*[a-z]", working, re.I):
+                    before_tags = len(re.findall(r"<\s*[a-z][a-z0-9]*\b", working, re.I))
+                    after_tags = len(re.findall(r"<\s*[a-z][a-z0-9]*\b", cleaned_html, re.I))
+                    if after_tags < before_tags or "on" in working.lower() or "javascript:" in working.lower():
+                        _bump("nh3_allowlist_strip", "high", "Allowlist HTML sanitizer (nh3) stripped disallowed markup/attribute", working[:60])
+                working = cleaned_html
 
         highest = "none"
         for f in findings:

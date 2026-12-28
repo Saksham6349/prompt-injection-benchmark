@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Prompt-Injection Defense Guard",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Standalone browser guard with built-in dashboard, real-time threat alerts, hidden-text highlighter, Safe-Copy for AI, domain privacy exclusions, and optional local proxy sync.",
   "icons": {
     "128": "icon.png"

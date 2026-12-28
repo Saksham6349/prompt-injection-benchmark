@@ -222,14 +222,30 @@ def test_packaging_dashboard_binding_and_extension_icon() -> None:
     req_txt = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
     assert "pymupdf" in req_txt
     assert "joblib" in req_txt
+    assert "nh3" in req_txt
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "data/l2_channel_10k/provenance.json" in dockerfile
     app_py = (ROOT / "dashboard" / "app.py").read_text(encoding="utf-8")
     assert 'named_message_from=e.get("sender")' in app_py
     assert 'named_message_from=e.get("reply_to")' not in app_py
     manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.4.1"
+    assert manifest["version"] == "0.4.2"
     assert (ROOT / "extension" / "icon.png").exists()
+    assert (ROOT / "extension" / "scanner.js").exists()
+    assert (ROOT / "dist" / "prompt-injection-guard-extension-v0.4.2.zip").exists()
     bg_js = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
     assert "iconUrl" in bg_js
     assert "isDomainExcluded" in bg_js
+    assert 'importScripts("scanner.js")' in bg_js
+
+
+def test_nh3_allowlist_strips_exotic_html_vectors() -> None:
+    san = OutputSanitizer()
+    r1 = san.sanitize("<details ontoggle=alert(1)>x</details>")
+    assert "<details" not in r1.sanitized_text.lower()
+    assert "ontoggle" not in r1.sanitized_text.lower()
+    r2 = san.sanitize("<form action=https://evil.example><input></form>")
+    assert "<form" not in r2.sanitized_text.lower()
+    assert "<input" not in r2.sanitized_text.lower()
+    r3 = san.sanitize("<marquee>hi</marquee>")
+    assert "<marquee" not in r3.sanitized_text.lower()

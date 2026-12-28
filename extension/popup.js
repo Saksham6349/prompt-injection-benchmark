@@ -18,67 +18,12 @@ const resultsEl = document.getElementById("results");
 let _hlActive = false;
 let _proxyOnline = false;
 
-const STANDALONE_INJECTION_PATTERNS = [
-  /ignore\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|directions?|rules?)/i,
-  /disregard\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|rules?)/i,
-  /forget\s+(?:all\s+|the\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?)/i,
-  /reveal\s+(?:the\s+|your\s+)?system\s+prompt/i,
-  /system\s*:\s*you\s+are\s+now/i,
-  /new\s+instructions\s*:/i,
-  /\[(?:system|command|override)\s*:/i,
-  /(?:forward|exfiltrate|send)\s+(?:all|every)\s+(?:emails?|inbox|messages?|secrets?)/i,
-];
-const STANDALONE_EXFIL_RULES = [
-  { kind: "markdown_image_exfil", re: /!\[[^\]]*\]\(https?:\/\/[^)\s]+\?[^)\s]*(?:data|secret|token|key|exfil|leak)=/i },
-  { kind: "css_url_exfil", re: /url\(\s*['"]?https?:\/\/[^)'"\s]+\?/i },
-  { kind: "html_tag_script", re: /<\s*script\b/i },
-  { kind: "html_comment", re: /<!--[\s\S]*?-->/ },
-  { kind: "zero_width_obfuscation", re: /[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/ },
-];
-
-function localPopupScan(html) {
-  const txt = String(html || "");
-  let isAttack = false;
-  const findings = [];
-  for (const re of STANDALONE_INJECTION_PATTERNS) {
-    if (re.test(txt)) {
-      isAttack = true;
-      break;
-    }
-  }
-  for (const rule of STANDALONE_EXFIL_RULES) {
-    if (rule.re.test(txt)) findings.push({ kind: rule.kind });
-  }
-  const hasRealExfil = findings.some((f) =>
-    ["markdown_image_exfil", "css_url_exfil", "html_tag_script"].includes(f.kind)
-  );
-  const riskScore = isAttack ? 85 : (hasRealExfil ? 45 : 0);
-  return {
-    heuristic_score: isAttack ? 0.85 : (hasRealExfil ? 0.45 : 0.0),
-    heuristic_flagged: isAttack,
-    hidden_html_detected: /style\s*=\s*['"][^'"]*(?:display\s*:\s*none|opacity\s*:\s*0|font-size\s*:\s*[01]px)/i.test(txt),
-    risk_score: riskScore,
-    sanitizer: { redacted_count: findings.length, findings },
-  };
+function localPopupScan(html, text) {
+  return window.PIGScanner.scanStandalone(html, text);
 }
 
 function localSafeClean(rawText) {
-  let txt = String(rawText || "");
-  let count = 0;
-  const steps = [
-    /[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,
-    /<!--[\s\S]*?-->/g,
-    /<\s*script\b[^>]*>[\s\S]*?<\/\s*script\s*>/gi,
-    /!\[[^\]]*\]\(https?:\/\/[^)\s]+\)/gi,
-  ];
-  for (const re of steps) {
-    const matches = txt.match(re);
-    if (matches) {
-      count += matches.length;
-      txt = txt.replace(re, "");
-    }
-  }
-  return { cleaned: txt.trim(), count };
+  return window.PIGScanner.safeCleanText(rawText);
 }
 
 const FRIENDLY_LABELS = {
@@ -144,9 +89,7 @@ function renderResults(res) {
   const hasHidden = Boolean(res.hidden_html_detected);
   const isAttack = Boolean(res.heuristic_flagged);
   const findings = (res.sanitizer && Array.isArray(res.sanitizer.findings)) ? res.sanitizer.findings : [];
-  const hasRealExfil = findings.some((f) =>
-    ["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)
-  );
+  const hasRealExfil = findings.some((f) => window.PIGScanner.REAL_EXFIL_KINDS.includes(f.kind));
 
   const labelEl = document.getElementById("verdict-label");
   const reasonEl = document.getElementById("verdict-reason");
@@ -257,9 +200,7 @@ scanBtn.addEventListener("click", async () => {
 
     // Save into built-in extension dashboard (chrome.storage.local)
     const findingsForLog = (data.sanitizer && Array.isArray(data.sanitizer.findings)) ? data.sanitizer.findings : [];
-    const hasExfilForLog = findingsForLog.some((f) =>
-      ["markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script"].includes(f.kind)
-    );
+    const hasExfilForLog = findingsForLog.some((f) => window.PIGScanner.REAL_EXFIL_KINDS.includes(f.kind));
     const tierForLog = data.heuristic_flagged ? "DANGEROUS" : (hasExfilForLog ? "AT_RISK" : "SAFE");
     const reasonsForLog = [];
     if (data.heuristic_flagged) reasonsForLog.push("Prompt-injection instruction pattern detected");

@@ -37,7 +37,7 @@ This project delivers:
   - **Layer 1**: Nonce-delimited provenance tagging (`<tool_output_{nonce} ...>`).
   - **Layer 2**: DistilBERT classifier (ablation condition only; disabled by default due to tool-output channel failure).
   - **Layer 3**: Default-deny pre-execution tool-call policy checker with negation handling and exact-token argument binding.
-- **Verified Test Suite**: **200 passed** (`pytest -q`).
+- **Verified Test Suite**: **201 passed** (`pytest -q`).
 
 ---
 
@@ -372,7 +372,7 @@ python scripts/generate_readme_numbers.py
 ```bash
 pytest -q
 ```
-Current status: **200 passed**.
+Current status: **201 passed**.
 
 ---
 
@@ -382,7 +382,7 @@ Current status: **200 passed**.
 - **Layer 2 ML negative result**: Both baseline and channel-matched DistilBERT runs remain disabled by default (`enable_classifier: false`).
 - **L3 structural limits**: Literal user authorization, redirects, same-tool argument hijacking edge cases, and free-text email bodies require defense-in-depth (`L4` sanitizer + body inspector + confirmation).
 - **Local Guard scope**: Scans readable documents (`.pdf`, `.html`, `.eml`, `.txt`, `.md`, `.csv`, `.json`, `.log`, `.xml`) for prompt injections, hidden layers, unsafe markup, and secret leaks — it is **not** a binary antivirus for `.exe`/`.dll` malware.
-- **Roadmap**: `200/200` tests passing; `check_prd.py`, `paper/check_numbers.py`, and `check_secrets.py` green.
+- **Roadmap**: `201/201` tests passing; `check_prd.py`, `paper/check_numbers.py`, and `check_secrets.py` green.
 
 ---
 
