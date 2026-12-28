@@ -1,7 +1,10 @@
 const STORAGE_KEY = "pig_scan_history";
+const EXCLUDE_KEY = "pig_excluded_domains";
 
 const tierFilter = document.getElementById("tier-filter");
 const searchInput = document.getElementById("search-input");
+const excludeInput = document.getElementById("exclude-input");
+const saveExcludeBtn = document.getElementById("save-exclude-btn");
 const rowsBody = document.getElementById("rows-body");
 const emptyState = document.getElementById("empty-state");
 const exportBtn = document.getElementById("export-btn");
@@ -99,9 +102,24 @@ function render() {
 }
 
 function loadHistory() {
-  chrome.storage.local.get({ [STORAGE_KEY]: [] }, (data) => {
+  chrome.storage.local.get({ [STORAGE_KEY]: [], [EXCLUDE_KEY]: [] }, (data) => {
     allEntries = Array.isArray(data[STORAGE_KEY]) ? data[STORAGE_KEY] : [];
+    const excluded = Array.isArray(data[EXCLUDE_KEY]) ? data[EXCLUDE_KEY] : [];
+    if (excludeInput) excludeInput.value = excluded.join(", ");
     render();
+  });
+}
+
+if (saveExcludeBtn && excludeInput) {
+  saveExcludeBtn.addEventListener("click", () => {
+    const domains = excludeInput.value
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    chrome.storage.local.set({ [EXCLUDE_KEY]: [...new Set(domains)] }, () => {
+      saveExcludeBtn.textContent = "Saved!";
+      setTimeout(() => { saveExcludeBtn.textContent = "Save Exclusions"; }, 1200);
+    });
   });
 }
 

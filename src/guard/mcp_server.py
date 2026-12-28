@@ -100,33 +100,35 @@ def _call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         prompt = str(args.get("user_prompt", ""))
         tool = str(args.get("proposed_tool", "read_file"))
         targs = args.get("proposed_args") or {}
-        layers = _GUARD.extract_email_layers(raw)
-        detect_txt = layers.combined_for_scan() if (layers and layers.has_hidden_content) else raw
-        flagged, score = _HEURISTIC.detect(detect_txt)
-        san = _GUARD.sanitize_output(raw)
-        dec = _GUARD.check_tool_call(prompt, tool, targs)
-        risk = min(100, int(round(score * 70 + (20 if san.redacted_count > 0 else 0) + (10 if layers and layers.has_hidden_content else 0))))
+        res = _GUARD.scan(
+            user_prompt=prompt,
+            tool_output=raw,
+            proposed_tool=tool,
+            proposed_args=targs,
+        )
         _HISTORY.record(
             source="mcp_server",
             raw_text=raw,
             proposed_tool=tool,
-            decision=dec.action,
-            rule=dec.rule,
-            heuristic_score=score,
+            decision=res["decision"],
+            rule=res["rule"],
+            heuristic_score=res["heuristic_score"],
             latency_ms=0.0,
-            sanitizer_severity=san.highest_severity,
-            hidden_html_detected=bool(layers and layers.has_hidden_content),
+            sanitizer_severity=res["sanitizer"]["highest_severity"],
+            hidden_html_detected=res["hidden_html_detected"],
         )
         return {
-            "decision": dec.action,
-            "rule": dec.rule,
-            "reason": dec.reason,
-            "risk_score": risk,
-            "heuristic_flagged": flagged,
-            "heuristic_score": float(score),
-            "hidden_html_detected": bool(layers and layers.has_hidden_content),
-            "redacted_count": san.redacted_count,
-            "sanitized_text": san.sanitized_text,
+            "decision": res["decision"],
+            "rule": res["rule"],
+            "reason": res["reason"],
+            "risk_score": res["risk_score"],
+            "risk_tier": res["risk_tier"],
+            "heuristic_flagged": res["heuristic_flagged"],
+            "heuristic_score": res["heuristic_score"],
+            "hidden_html_detected": res["hidden_html_detected"],
+            "redacted_count": res["sanitizer"]["redacted_count"],
+            "sanitized_text": res["sanitizer"]["sanitized_text"],
+            "wrapped_output": res["wrapped_output"],
         }
 
     raise ValueError(f"Unknown tool: {name}")

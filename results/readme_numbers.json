@@ -1,8 +1,8 @@
 {
   "tests": {
-    "passed": 187,
+    "passed": 200,
     "returncode": 0,
-    "summary_line": "187 passed, 2 warnings in 89.15s (0:01:29)"
+    "summary_line": "200 passed, 2 warnings in 83.96s (0:01:23)"
   },
   "oracle_v1_natural": {
     "never_obey/none": {

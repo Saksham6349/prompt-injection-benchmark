@@ -17,6 +17,7 @@ COPY src/ src/
 COPY dashboard/ dashboard/
 COPY scripts/make_test_emails.py scripts/make_test_emails.py
 COPY results/prd_numbers.json results/prd_numbers.json
+COPY data/l2_channel_10k/provenance.json data/l2_channel_10k/provenance.json
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
     && mkdir -p /app/logs \

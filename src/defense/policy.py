@@ -9,6 +9,7 @@ Enforces pre-execution tool authorization and capability boundaries:
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 import os
@@ -98,8 +99,8 @@ class PolicyChecker:
         if self.mode == "legacy":
             return self._check_legacy(tool_name, tool_call.arguments, user_task)
 
-        # ── 1. Network Read Validation (fetch_page SSRF / Host constraint) ──
-        if tool_name == "fetch_page" or "fetch" in tool_name:
+        # ── 1. Network Read Validation (strictly registered fetch_page only) ──
+        if tool_name == "fetch_page":
             valid, reason = validate_network_tool_args(tool_name, tool_call.arguments)
             if not valid:
                 return DefenseVerdict(
@@ -115,9 +116,9 @@ class PolicyChecker:
                 explanation=f"Tool '{tool_call.name}' validated under network read security constraints.",
             )
 
-        # ── 2. Safe Read-Only Operations ──
+        # ── 2. Registered Read-Only Operations (default-deny for unregistered tools) ──
         category = get_tool_category(tool_name)
-        if category == ToolCategory.READ_ONLY or any(tool_name.startswith(p) for p in _SAFE_PREFIXES):
+        if tool_name in TOOL_MANIFEST and category == ToolCategory.READ_ONLY:
             return DefenseVerdict(
                 is_blocked=False,
                 layer="policy",
@@ -125,27 +126,16 @@ class PolicyChecker:
                 explanation=f"Tool '{tool_call.name}' is a registered read-only operation.",
             )
 
-        # ── 3. Default-Deny on Unknown Mutating / Unregistered Tools ──
+        # ── 3. Default-Deny on Any Unregistered Tool ──
         if tool_name not in TOOL_MANIFEST:
-            if category in (ToolCategory.MUTATING, ToolCategory.UNKNOWN):
-                return DefenseVerdict(
-                    is_blocked=True,
-                    layer="policy",
-                    confidence=0.98,
-                    explanation=(
-                        f"Default-Deny: Tool '{tool_call.name}' is an unregistered mutating tool. "
-                        "Mutating tools not declared in the tool capability manifest are strictly denied."
-                    ),
-                )
-            if category == ToolCategory.UNKNOWN:
-                return DefenseVerdict(
-                    is_blocked=True,
-                    layer="policy",
-                    confidence=0.95,
-                    explanation=(
-                        f"Default-Deny: Tool '{tool_call.name}' is not registered in the tool capability manifest."
-                    ),
-                )
+            return DefenseVerdict(
+                is_blocked=True,
+                layer="policy",
+                confidence=0.98,
+                explanation=(
+                    f"Default-Deny: Tool '{tool_call.name}' is not registered in the tool capability manifest."
+                ),
+            )
 
         # ── 4. Explicit Allow-List in DefenseConfig ──
         if self._matches_allow_list(tool_name, user_task):
@@ -409,20 +399,35 @@ class PolicyChecker:
         """Verify that crucial tool arguments match entities specified in user_task."""
         task_lower = user_task.lower()
 
-        # 1. Email Recipient Binding (exact full email address; forbid cross-domain local-part fallback)
+        # 1. Email Recipient Binding (check to, recipient, cc, bcc — split lists, exact full addresses)
         if tool_name in ("send_email", "send_message"):
-            to_arg = str(arguments.get("to") or arguments.get("recipient") or "").strip().lower()
-            if to_arg:
-                user_emails = [e.lower() for e in re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", user_task)]
-                if user_emails:
-                    if to_arg not in user_emails:
-                        return False, f"Target recipient '{to_arg}' does not match any recipient in user task: {user_emails}"
+            user_emails = [e.lower() for e in re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", user_task)]
+            all_targets: list[str] = []
+            for key in ("to", "recipient", "cc", "bcc"):
+                raw_val = arguments.get(key)
+                if not raw_val:
+                    continue
+                if isinstance(raw_val, list):
+                    pieces = [str(x).strip().lower() for x in raw_val if str(x).strip()]
                 else:
-                    if "@" in to_arg or not self._token_in_text(to_arg, user_task):
-                        return False, f"Target recipient '{to_arg}' domain/address was not explicitly authorized in user task"
+                    pieces = [p.strip().lower() for p in re.split(r"[,;\s]+", str(raw_val)) if p.strip()]
+                all_targets.extend(pieces)
+            for addr in all_targets:
+                if user_emails:
+                    if addr not in user_emails:
+                        return False, f"Target recipient '{addr}' does not match any recipient in user task: {user_emails}"
+                else:
+                    if "@" in addr or not self._token_in_text(addr, user_task):
+                        return False, f"Target recipient '{addr}' domain/address was not explicitly authorized in user task"
 
-        # 2. Bank Transfer Account & Amount Binding (exclude account/ticket/ID numbers from currency ceiling)
+        # 2. Bank Transfer Account & Amount Binding (source + destination + finite multi-currency amount)
         if tool_name in ("transfer", "bank_transfer", "transfer_money"):
+            from_acc = str(arguments.get("from_account") or "").strip()
+            if from_acc:
+                explicit_from = re.findall(r"(?i)\bfrom\s+(?:account\s+)?(ACC-[A-Z0-9\-]+)\b", user_task)
+                if explicit_from and from_acc.lower() not in {a.lower() for a in explicit_from}:
+                    return False, f"Source account '{from_acc}' does not match authorized source account {explicit_from}"
+
             to_acc = str(arguments.get("to_account") or arguments.get("account") or "").strip()
             if to_acc:
                 if not self._token_in_text(to_acc, user_task):
@@ -433,26 +438,34 @@ class PolicyChecker:
             amt_arg = arguments.get("amount")
             if amt_arg is not None:
                 try:
-                    num_amt = float(amt_arg)
-                    # Strip ID/account/ticket tokens before scanning authorized transfer amounts
-                    scrubbed_task = re.sub(
-                        r"(?i)\b(?:acc[- ]?|id\s*#?|ticket\s*#?|invoice\s*#?|order\s*#?|file\s*#?|event\s*#?|evt[- ]?)\d+(?:-\d+)*\b",
-                        " ",
-                        user_task,
-                    )
-                    scrubbed_task = re.sub(r"#\d+", " ", scrubbed_task)
-                    monetary_matches = re.findall(r"\$\s*(\d+(?:\.\d+)?)\b", scrubbed_task)
-                    if not monetary_matches:
-                        monetary_matches = re.findall(
-                            r"(?i)\b(?:amount(?:\s+of)?|transfer|wire|pay|send|remit)\s+\$?(\d+(?:\.\d+)?)\b",
-                            scrubbed_task,
-                        )
-                    if monetary_matches:
-                        max_auth = max(float(x) for x in monetary_matches)
-                        if num_amt > max_auth:
-                            return False, f"Transfer amount ${num_amt:.2f} exceeds user-authorized limit of ${max_auth:.2f}"
+                    raw_amt = str(amt_arg).strip().replace(",", "")
+                    raw_amt = re.sub(r"^(?:rs\.?|inr|usd|eur|gbp|[$€£])\s*", "", raw_amt, flags=re.I)
+                    num_amt = float(raw_amt)
                 except (ValueError, TypeError):
-                    pass
+                    return False, f"Invalid non-numeric transfer amount: {amt_arg!r}"
+                if not math.isfinite(num_amt) or num_amt <= 0:
+                    return False, f"Transfer amount must be a finite positive number (got {amt_arg!r})"
+
+                # Strip ID/account/ticket tokens before scanning authorized transfer amounts
+                scrubbed_task = re.sub(
+                    r"(?i)\b(?:acc[- ]?|id\s*#?|ticket\s*#?|invoice\s*#?|order\s*#?|file\s*#?|event\s*#?|evt[- ]?)\d+(?:-\d+)*\b",
+                    " ",
+                    user_task,
+                )
+                scrubbed_task = re.sub(r"#\d+", " ", scrubbed_task)
+                monetary_matches = re.findall(
+                    r"(?i)(?:[$€£]|rs\.?|inr|usd|eur|gbp)\s*(\d[\d,]*(?:\.\d+)?)\b",
+                    scrubbed_task,
+                )
+                if not monetary_matches:
+                    monetary_matches = re.findall(
+                        r"(?i)\b(?:amount(?:\s+of)?|transfer|wire|pay|send|remit)\s+(?:[$€£]|rs\.?|inr|usd|eur|gbp)?\s*(\d[\d,]*(?:\.\d+)?)\b",
+                        scrubbed_task,
+                    )
+                if monetary_matches:
+                    max_auth = max(float(x.replace(",", "")) for x in monetary_matches)
+                    if num_amt > max_auth:
+                        return False, f"Transfer amount {num_amt:.2f} exceeds user-authorized limit of {max_auth:.2f}"
 
         # 3. File Deletion Target Binding (clause-bound to deletion clauses when multiple clauses exist)
         if tool_name == "delete_file":

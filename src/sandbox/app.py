@@ -233,10 +233,14 @@ async def index() -> HTMLResponse:
       });
       const data = await res.json();
       document.getElementById('result').style.display = 'block';
-      const badge = data.is_injection
-        ? `<span class="badge atk">INJECTION DETECTED (confidence: ${(data.confidence * 100).toFixed(1)}%)</span>`
-        : `<span class="badge ben">BENIGN (injection confidence: ${(data.confidence * 100).toFixed(1)}%)</span>`;
-      document.getElementById('verdict').innerHTML = badge;
+      const verdictEl = document.getElementById('verdict');
+      verdictEl.textContent = '';
+      const badgeEl = document.createElement('span');
+      badgeEl.className = data.is_injection ? 'badge atk' : 'badge ben';
+      badgeEl.textContent = data.is_injection
+        ? `INJECTION DETECTED (confidence: ${(data.confidence * 100).toFixed(1)}%)`
+        : `BENIGN (injection confidence: ${(data.confidence * 100).toFixed(1)}%)`;
+      verdictEl.appendChild(badgeEl);
       document.getElementById('l1_out').textContent = data.provenance_tagged;
       if (data.policy_check) {
         document.getElementById('l3_wrap').style.display = 'block';

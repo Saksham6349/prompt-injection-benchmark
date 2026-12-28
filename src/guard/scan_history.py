@@ -21,6 +21,7 @@ _REDACT_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9_\-])sk-(?!ant-)[A-Za-z0-9_\-]{20,}"),
     re.compile(r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}"),
     re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
+    re.compile(r"(?i)\b(?:password|passwd|app_password|otp|pin|ssn|cvv)\s*[:=]\s*\S+"),
 ]
 
 

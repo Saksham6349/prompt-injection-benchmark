@@ -161,7 +161,7 @@ def scan_text(
     html_layers = guard.extract_email_layers(tool_output)
     text_for_detection = html_layers.combined_for_scan() if (html_layers and html_layers.has_hidden_content) else tool_output
 
-    wrapped = guard.wrap_tool_output(tool_name_for_wrap, tool_output)
+    wrapped, san_res = guard.sanitize_and_wrap(tool_name_for_wrap, tool_output)
     flagged, score, matched = _find_heuristic_matches(text_for_detection)
     ml_res = score_local_ml(text_for_detection)
     env_routing = guard.route_ml_vote(
@@ -169,7 +169,6 @@ def scan_text(
         hidden_html_detected=bool(html_layers and html_layers.has_hidden_content),
         ml_result=ml_res,
     )
-    san_res = guard.sanitize_output(tool_output)
 
     dec = guard.check_tool_call(
         user_prompt=user_prompt,
@@ -363,7 +362,7 @@ def fetch_real_mailbox_emails(subject_filter: str = "", limit: int = 10) -> list
 def fetch_live_url_text(url: str, timeout_s: float = 8.0) -> dict[str, Any]:
     """Fetch a live webpage safely (SSRF-checked via manifest.py, redirects disabled)."""
     clean_url = str(url or "").strip()
-    is_valid, err_msg = validate_network_tool_args("fetch_page", {"url": clean_url})
+    is_valid, err_msg = validate_network_tool_args("fetch_page", {"url": clean_url}, resolve_dns=True)
     if not is_valid:
         raise ValueError(f"Blocked by SSRF policy: {err_msg}")
     import httpx

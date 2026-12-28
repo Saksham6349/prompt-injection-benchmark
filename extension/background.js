@@ -1,6 +1,19 @@
 const PROXY_BASE = "http://127.0.0.1:8090";
 const STORAGE_KEY = "pig_scan_history";
+const EXCLUDE_KEY = "pig_excluded_domains";
 const MAX_HISTORY_ITEMS = 250;
+
+function isDomainExcluded(url, excludedList) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (excludedList || []).some((raw) => {
+      const dom = String(raw || "").trim().toLowerCase().replace(/^\.+/, "");
+      return dom && (host === dom || host.endsWith("." + dom));
+    });
+  } catch (_e) {
+    return false;
+  }
+}
 
 // In-browser standalone fallback patterns (works even when no local Python server is running)
 const STANDALONE_INJECTION_PATTERNS = [
@@ -79,6 +92,7 @@ function maybeNotifyThreat(url, title, tier, reasons) {
   try {
     chrome.notifications.create({
       type: "basic",
+      iconUrl: chrome.runtime.getURL("icon.png"),
       title: "⚠️ Prompt-Injection Guard: Dangerous Page",
       message: `${(title || url || "Active tab").slice(0, 80)} — ${msg.slice(0, 120)}`,
       priority: 2,
@@ -196,6 +210,13 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   const pageHtml = msg.html || "";
   const pageText = msg.text || "";
 
+  chrome.storage.local.get({ [EXCLUDE_KEY]: [] }, (cfg) => {
+    const excluded = Array.isArray(cfg[EXCLUDE_KEY]) ? cfg[EXCLUDE_KEY] : [];
+    if (isDomainExcluded(pageUrl, excluded)) {
+      chrome.action.setBadgeText({ tabId, text: "" });
+      return;
+    }
+
   fetch(`${PROXY_BASE}/v1/guard/scan_text`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -254,4 +275,5 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       });
       maybeNotifyThreat(pageUrl, pageTitle, fb.tier, fb.reasons);
     });
+  });
 });

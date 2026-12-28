@@ -8,18 +8,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.guard.scan_history import redact_secrets_in_text
+
 
 def _sanitize_args(args: dict[str, Any] | None) -> dict[str, Any]:
-    """Redact sensitive keys and truncate long body fields."""
+    """Redact sensitive keys AND secret patterns inside string values; truncate long body fields."""
     if not args:
         return {}
     sanitized: dict[str, Any] = {}
     for k, v in args.items():
         lk = str(k).lower()
-        if any(tok in lk for tok in ("password", "secret", "token", "api_key", "credential")):
+        if any(tok in lk for tok in ("password", "secret", "token", "api_key", "credential", "otp", "pin")):
             sanitized[k] = "[REDACTED]"
-        elif lk == "body" and isinstance(v, str):
-            sanitized[k] = v[:80]
+        elif isinstance(v, str):
+            red = redact_secrets_in_text(v)
+            sanitized[k] = red[:80] if lk in ("body", "content", "description", "memo") else red
         else:
             sanitized[k] = v
     return sanitized
@@ -51,11 +54,11 @@ class GuardAuditLogger:
         record: dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "session_id": session_id,
-            "user_prompt": user_prompt,
+            "user_prompt": redact_secrets_in_text(user_prompt),
             "tool_name": tool_name,
             "args": _sanitize_args(args),
             "tool_output_sha256": hashlib.sha256(output_bytes).hexdigest(),
-            "tool_output_preview": (tool_output or "")[:80],
+            "tool_output_preview": redact_secrets_in_text((tool_output or "")[:80]),
             "decision": decision,
             "rule": rule,
             "mode": mode,

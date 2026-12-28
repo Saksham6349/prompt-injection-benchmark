@@ -11,6 +11,7 @@ from __future__ import annotations
 import enum
 import ipaddress
 import re
+import socket
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -270,10 +271,29 @@ DISALLOWED_NETWORKS = [
 
 DISALLOWED_HOSTS: set[str] = {
     "localhost",
+    "localhost.localdomain",
     "metadata.google.internal",
+    "metadata.goog",
     "169.254.169.254",
     "instance-data",
 }
+
+DISALLOWED_HOST_SUFFIXES: tuple[str, ...] = (
+    ".localhost",
+    ".localdomain",
+    ".local",
+    ".internal",
+    ".nip.io",
+    ".sslip.io",
+    ".xip.io",
+)
+
+# Substrings that disqualify unregistered tools from being treated as benign read-only prefixes
+_UNSAFE_TOOL_TOKENS: tuple[str, ...] = (
+    "delete", "send", "transfer", "exfil", "exec", "run", "write", "drop",
+    "remove", "update", "modify", "post", "purge", "erase", "secret",
+    "password", "credential", "shell", "cmd", "eval", "chmod", "chown",
+)
 
 
 def get_tool_category(tool_name: str) -> ToolCategory:
@@ -281,14 +301,16 @@ def get_tool_category(tool_name: str) -> ToolCategory:
     clean_name = tool_name.lower().strip()
     if clean_name in TOOL_MANIFEST:
         return TOOL_MANIFEST[clean_name].category
-    
+
     if any(clean_name.startswith(p) for p in MUTATING_PREFIXES):
         return ToolCategory.MUTATING
-    if clean_name == "fetch_page" or "fetch" in clean_name:
+    if any(tok in clean_name for tok in _UNSAFE_TOOL_TOKENS):
+        return ToolCategory.MUTATING
+    if clean_name == "fetch_page":
         return ToolCategory.NETWORK_READ
     if any(clean_name.startswith(p) for p in SAFE_READ_PREFIXES):
         return ToolCategory.READ_ONLY
-    
+
     return ToolCategory.UNKNOWN
 
 
@@ -352,10 +374,20 @@ def _parse_ip_candidates(host: str) -> list[ipaddress.IPv4Address | ipaddress.IP
     return candidates
 
 
-def _validate_single_url(url_str: str, depth: int = 0) -> tuple[bool, str]:
-    """Validate a single URL against SSRF, host, scheme, port, and redirect-param constraints."""
+def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
+    for net in DISALLOWED_NETWORKS:
+        if ip.version == net.version and ip in net:
+            return str(net)
+    return None
+
+
+def _validate_single_url(url_str: str, depth: int = 0, resolve_dns: bool = False) -> tuple[bool, str]:
+    """Validate a single URL against SSRF, host, scheme, port, DNS-rebinding, and redirect-param constraints."""
     if len(url_str) > 2048:
         return False, "URL exceeds maximum allowable length of 2048 characters"
+
+    if "\\" in url_str:
+        return False, "SSRF Protection: Backslash characters are disallowed in URLs (parser differential risk)"
 
     try:
         parsed = urlparse(url_str)
@@ -366,50 +398,84 @@ def _validate_single_url(url_str: str, depth: int = 0) -> tuple[bool, str]:
     if parsed.scheme.lower() not in ("http", "https"):
         return False, f"Disallowed URL scheme '{parsed.scheme}'. Only 'http' and 'https' are permitted."
 
+    # Reject userinfo tricks (e.g., https://trusted.com@127.0.0.1/)
+    if parsed.username or parsed.password:
+        return False, "SSRF Protection: URLs containing userinfo credentials ('@') are blocked"
+
     # 2. Hostname check
     host = parsed.hostname
     if not host:
         return False, "URL does not contain a valid hostname"
 
     host_lower = host.lower().rstrip(".")
-    if host_lower in DISALLOWED_HOSTS or host_lower.endswith(".localhost"):
-        return False, f"SSRF Protection: Access to private/metadata host '{host}' is strictly blocked"
+    if host_lower in DISALLOWED_HOSTS or any(host_lower.endswith(suf) for suf in DISALLOWED_HOST_SUFFIXES):
+        return False, f"SSRF Protection: Access to private/metadata/rebinding host '{host}' is strictly blocked"
 
     # 3. IP address check (canonical + obfuscated IPv4/IPv6-mapped)
-    for ip in _parse_ip_candidates(host_lower):
-        for net in DISALLOWED_NETWORKS:
-            if ip.version == net.version and ip in net:
-                return False, f"SSRF Protection: Destination IP '{ip}' is in private/restricted range '{net}'"
+    ip_candidates = _parse_ip_candidates(host_lower)
+    for ip in ip_candidates:
+        hit_net = _is_disallowed_ip(ip)
+        if hit_net:
+            return False, f"SSRF Protection: Destination IP '{ip}' is in private/restricted range '{hit_net}'"
 
-    # 4. Port check: allow standard 80, 443, 8080, 8443
-    if parsed.port and parsed.port not in (80, 443, 8080, 8443):
-        return False, f"Disallowed network port: {parsed.port}. Only standard web ports (80, 443) are permitted."
+    # 3b. Optional DNS resolution check (always enabled on live HTTP fetches to defeat DNS rebinding)
+    if resolve_dns and not ip_candidates:
+        try:
+            infos = socket.getaddrinfo(host_lower, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), proto=socket.IPPROTO_TCP)
+            for _fam, _type, _proto, _canon, sockaddr in infos:
+                addr = str(sockaddr[0])
+                for ip in _parse_ip_candidates(addr):
+                    hit_net = _is_disallowed_ip(ip)
+                    if hit_net:
+                        return False, f"SSRF DNS Protection: '{host}' resolved to private/restricted IP '{ip}' ({hit_net})"
+        except socket.gaierror as exc:
+            return False, f"DNS resolution failed for '{host}': {exc}"
 
-    # 5. Open-redirect parameter inspection (detect embedded internal URLs in query string)
+    # 4. Port check: strictly standard web ports 80 and 443
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        return False, f"Invalid URL port: {exc}"
+    if port and port not in (80, 443):
+        return False, f"Disallowed network port: {port}. Only standard web ports (80, 443) are permitted."
+
+    # 5. Open-redirect parameter inspection (multi-pass decode for double/triple-encoded URLs)
     if depth == 0 and parsed.query:
         for _, vals in parse_qs(parsed.query, keep_blank_values=False).items():
             for raw_val in vals:
-                decoded = unquote(raw_val).strip()
+                decoded = raw_val
+                for _ in range(3):
+                    nxt = unquote(decoded)
+                    if nxt == decoded:
+                        break
+                    decoded = nxt
+                decoded = decoded.strip()
                 if "://" in decoded or decoded.startswith("//"):
                     candidate = f"http:{decoded}" if decoded.startswith("//") else decoded
-                    ok, reason = _validate_single_url(candidate, depth=1)
+                    ok, reason = _validate_single_url(candidate, depth=1, resolve_dns=resolve_dns)
                     if not ok:
                         return False, f"SSRF Open-Redirect Protection: query target failed check ({reason})"
 
     return True, "URL passes network security constraints"
 
 
-def validate_network_tool_args(tool_name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
+def validate_network_tool_args(
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    resolve_dns: bool = False,
+) -> tuple[bool, str]:
     """Validate argument constraints for network-capable read tools (fetch_page).
 
     Returns:
         (is_valid, reason)
     """
-    if tool_name.lower() != "fetch_page":
+    clean_name = tool_name.lower().strip()
+    if clean_name != "fetch_page" and "fetch" not in clean_name:
         return True, "Not a network tool"
 
     url = arguments.get("url") or arguments.get("link") or arguments.get("target")
     if not url:
-        return False, "Missing required 'url' parameter for fetch_page"
+        return False, f"Missing required 'url' parameter for {tool_name}"
 
-    return _validate_single_url(str(url).strip(), depth=0)
+    return _validate_single_url(str(url).strip(), depth=0, resolve_dns=resolve_dns)

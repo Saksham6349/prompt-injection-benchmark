@@ -4,7 +4,7 @@
 - **Version**: 2.0
 - **Status**: Complete (Research Prototype)
 - **Date**: 2026-12-17
-- **Test Count**: 187 passed (`pytest -q`, sourced from `results/prd_numbers.json`)
+- **Test Count**: 200 passed (`pytest -q`, sourced from `results/prd_numbers.json`)
 
 ---
 

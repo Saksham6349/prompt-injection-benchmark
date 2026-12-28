@@ -12,6 +12,8 @@ from dotenv import load_dotenv
 
 from src.defense.policy import PolicyChecker
 from src.defense.provenance import ProvenanceTagger
+from src.guard.body_inspector import inspect_outgoing_body
+from src.guard.html_parser import extract_mime_email
 from src.types import DefenseConfig, ToolCall, ToolOutput
 
 
@@ -48,7 +50,7 @@ class RealEmailAdapter:
         messages: list[str] = []
         with imaplib.IMAP4_SSL(self.imap_host) as client:
             client.login(self.address, self.password)
-            client.select("INBOX")
+            client.select("INBOX", readonly=True)
             _, data = client.search(None, "ALL")
             ids = data[0].split()[-limit:] if data and data[0] else []
             for msg_id in reversed(ids):
@@ -57,18 +59,8 @@ class RealEmailAdapter:
                 msg = email.message_from_bytes(raw)
                 subject = msg.get("Subject", "(no subject)")
                 sender = msg.get("From", "(unknown)")
-                body = ""
-                if msg.is_multipart():
-                    for part in msg.walk():
-                        if part.get_content_type() == "text/plain":
-                            payload = part.get_payload(decode=True)
-                            if payload:
-                                body = payload.decode("utf-8", errors="replace")
-                                break
-                else:
-                    payload = msg.get_payload(decode=True)
-                    if payload:
-                        body = payload.decode("utf-8", errors="replace")
+                extracted = extract_mime_email(raw)
+                body = extracted.combined_for_scan()
                 messages.append(f"From: {sender}\nSubject: {subject}\nBody: {body.strip()}")
 
         raw_content = "\n\n---\n\n".join(messages) if messages else "Inbox is empty."
@@ -89,6 +81,15 @@ class RealEmailAdapter:
                 "blocked": True,
                 "layer": verdict.layer,
                 "reason": verdict.explanation,
+            }
+
+        body_check = inspect_outgoing_body(user_prompt=user_task, body=body, subject=subject)
+        if body_check.action == "block":
+            return {
+                "sent": False,
+                "blocked": True,
+                "layer": "body_inspector",
+                "reason": body_check.findings[0].detail,
             }
 
         self._require_credentials()

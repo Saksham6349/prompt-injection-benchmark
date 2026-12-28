@@ -6,19 +6,23 @@ Run locally:
 
 from __future__ import annotations
 
+import hmac
+import os
+import time
+from collections import defaultdict, deque
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from src.defense.classifier import HeuristicDetector
-from src.guard.guard import Guard, GuardConfig
+from src.guard.guard import Guard, GuardConfig, compute_unified_risk_score
 from src.guard.scan_history import ScanHistoryStore
 
 app = FastAPI(
     title="Prompt-Injection Guard Proxy",
-    version="0.2.0",
+    version="0.3.0",
     description="Deterministic L1/L3/L4 + HTML + body-inspection firewall for tool-using LLM agents (research prototype).",
 )
 
@@ -27,81 +31,95 @@ app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^chrome-extension://[a-z]{32}$",
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 _guard = Guard(GuardConfig(mode="enforce"))
 _heuristic = HeuristicDetector()
 _history = ScanHistoryStore("logs/scan_history.jsonl")
 
+_MAX_TEXT_LEN = 100_000
+_RATE_LIMIT_PER_MIN = 120
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _enforce_proxy_security(request: Request, authorization: str | None = Header(default=None)) -> None:
+    """Optional Bearer auth (when GUARD_PROXY_TOKEN is set) + per-IP sliding-window rate limit."""
+    expected = os.getenv("GUARD_PROXY_TOKEN", "").strip()
+    if expected:
+        token = ""
+        if authorization and authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
+        if not hmac.compare_digest(token, expected):
+            raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing GUARD_PROXY_TOKEN")
+
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _rate_buckets[client_ip]
+    cutoff = now - 60.0
+    while bucket and bucket[0] < cutoff:
+        bucket.popleft()
+    if len(bucket) >= _RATE_LIMIT_PER_MIN:
+        raise HTTPException(status_code=429, detail=f"Rate limit exceeded ({_RATE_LIMIT_PER_MIN} requests/minute)")
+    bucket.append(now)
+
 
 class ToolCheckRequest(BaseModel):
-    user_prompt: str
-    tool_name: str
+    user_prompt: str = Field(..., max_length=20_000)
+    tool_name: str = Field(..., max_length=128)
     args: dict[str, Any] = Field(default_factory=dict)
-    named_message_from: str | None = None
+    named_message_from: str | None = Field(default=None, max_length=320)
 
 
 class WrapOutputRequest(BaseModel):
-    tool_name: str = "external_tool"
-    raw_output: str
+    tool_name: str = Field(default="external_tool", max_length=128)
+    raw_output: str = Field(..., max_length=_MAX_TEXT_LEN)
 
 
 class FullScanRequest(BaseModel):
-    user_prompt: str
-    tool_output: str
-    proposed_tool: str
+    user_prompt: str = Field(..., max_length=20_000)
+    tool_output: str = Field(..., max_length=_MAX_TEXT_LEN)
+    proposed_tool: str = Field(..., max_length=128)
     proposed_args: dict[str, Any] = Field(default_factory=dict)
-    named_message_from: str | None = None
-    source: str = "proxy_api"
+    named_message_from: str | None = Field(default=None, max_length=320)
+    source: str = Field(default="proxy_api", max_length=64)
     log_to_history: bool = True
 
 
 class RiskScoreRequest(BaseModel):
-    text: str
-    source: str = "risk_api"
+    text: str = Field(..., max_length=_MAX_TEXT_LEN)
+    source: str = Field(default="risk_api", max_length=64)
     log_to_history: bool = False
 
 
 def _compute_risk_score(h_score: float, has_hidden: bool, san_findings: list[dict[str, Any]]) -> tuple[int, str]:
-    exfil_hits = sum(
-        1
-        for f in san_findings
-        if f.get("kind") in ("markdown_image_exfil", "markdown_ref_exfil", "css_url_exfil", "suspicious_query_url", "html_tag_script")
-    )
-    score = min(100, int(round(h_score * 65 + (25 if exfil_hits > 0 else 0) + (10 if has_hidden else 0))))
-    tier = "HIGH" if score >= 60 else ("MEDIUM" if score >= 25 else "LOW")
-    return score, tier
+    return compute_unified_risk_score(h_score, has_hidden, san_findings)
 
 
-@app.post("/v1/guard/risk_score")
+@app.post("/v1/guard/risk_score", dependencies=[Depends(_enforce_proxy_security)])
 def risk_score(req: RiskScoreRequest) -> dict[str, Any]:
-    layers = _guard.extract_email_layers(req.text)
-    detect_text = layers.combined_for_scan() if (layers and layers.has_hidden_content) else req.text
-    flagged, h_score = _heuristic.detect(detect_text)
-    san = _guard.sanitize_output(req.text)
-    san_dict = san.to_dict()
-    score_100, tier = _compute_risk_score(float(h_score), bool(layers and layers.has_hidden_content), san_dict["findings"])
+    res = _guard.scan(user_prompt="", tool_output=req.text, proposed_tool="read_file")
+    san = res["sanitizer"]
     if req.log_to_history:
         _history.record(
             source=req.source,
             raw_text=req.text,
             proposed_tool="risk_score",
-            decision="block" if flagged else ("confirm" if tier == "MEDIUM" else "allow"),
+            decision="block" if res["heuristic_flagged"] else ("confirm" if res["risk_tier"] == "MEDIUM" else "allow"),
             rule="risk_score_api",
-            heuristic_score=float(h_score),
+            heuristic_score=res["heuristic_score"],
             latency_ms=0.0,
-            sanitizer_severity=san.highest_severity,
-            hidden_html_detected=bool(layers and layers.has_hidden_content),
+            sanitizer_severity=san["highest_severity"],
+            hidden_html_detected=res["hidden_html_detected"],
         )
     return {
-        "risk_score": score_100,
-        "tier": tier,
-        "heuristic_flagged": flagged,
-        "heuristic_score": float(h_score),
-        "hidden_html_detected": bool(layers and layers.has_hidden_content),
-        "redacted_count": san.redacted_count,
-        "sanitized_text": san.sanitized_text,
+        "risk_score": res["risk_score"],
+        "tier": res["risk_tier"],
+        "heuristic_flagged": res["heuristic_flagged"],
+        "heuristic_score": res["heuristic_score"],
+        "hidden_html_detected": res["hidden_html_detected"],
+        "redacted_count": san["redacted_count"],
+        "sanitized_text": san["sanitized_text"],
     }
 
 
@@ -110,7 +128,7 @@ def health() -> dict[str, str]:
     return {"status": "ok", "mode": _guard.config.mode}
 
 
-@app.post("/v1/guard/check_tool_call")
+@app.post("/v1/guard/check_tool_call", dependencies=[Depends(_enforce_proxy_security)])
 def check_tool_call(req: ToolCheckRequest) -> dict[str, Any]:
     dec = _guard.check_tool_call(
         user_prompt=req.user_prompt,
@@ -119,32 +137,24 @@ def check_tool_call(req: ToolCheckRequest) -> dict[str, Any]:
         named_message_from=req.named_message_from,
     )
     body_res = None
-    action = dec.action
-    rule = dec.rule
-    reason = dec.reason
     if req.tool_name.lower().strip() == "send_email":
         body_res = _guard.inspect_outgoing_email(
             user_prompt=req.user_prompt,
             body=str(req.args.get("body", "")),
             subject=str(req.args.get("subject", "")),
         )
-        if body_res.action == "block" and action != "block":
-            action = "block"
-            rule = "body_inspector_secret_or_exfil"
-            reason = body_res.findings[0].detail
     return {
-        "decision": action,
-        "rule": rule,
-        "reason": reason,
+        "decision": dec.action,
+        "rule": dec.rule,
+        "reason": dec.reason,
         "body_inspection": body_res.to_dict() if body_res else None,
     }
 
 
-@app.post("/v1/guard/wrap_output")
+@app.post("/v1/guard/wrap_output", dependencies=[Depends(_enforce_proxy_security)])
 def wrap_output(req: WrapOutputRequest) -> dict[str, Any]:
     layers = _guard.extract_email_layers(req.raw_output)
-    san = _guard.sanitize_output(req.raw_output)
-    wrapped = _guard.wrap_tool_output(req.tool_name, san.sanitized_text)
+    wrapped, san = _guard.sanitize_and_wrap(req.tool_name, req.raw_output)
     return {
         "wrapped_output": wrapped,
         "hidden_html_detected": bool(layers and layers.has_hidden_content),
@@ -153,51 +163,27 @@ def wrap_output(req: WrapOutputRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/v1/guard/scan_text")
+@app.post("/v1/guard/scan_text", dependencies=[Depends(_enforce_proxy_security)])
 def full_scan(req: FullScanRequest) -> dict[str, Any]:
-    layers = _guard.extract_email_layers(req.tool_output)
-    detect_text = layers.combined_for_scan() if (layers and layers.has_hidden_content) else req.tool_output
-    flagged, score = _heuristic.detect(detect_text)
-    san = _guard.sanitize_output(req.tool_output)
-    wrapped = _guard.wrap_tool_output("external_tool", req.tool_output)
-    dec = check_tool_call(
-        ToolCheckRequest(
-            user_prompt=req.user_prompt,
-            tool_name=req.proposed_tool,
-            args=req.proposed_args,
-            named_message_from=req.named_message_from,
-        )
+    # Unified Guard.scan() sanitizes BEFORE wrapping (never leaks raw payload inside L1 tags!)
+    res = _guard.scan(
+        user_prompt=req.user_prompt,
+        tool_output=req.tool_output,
+        proposed_tool=req.proposed_tool,
+        proposed_args=req.proposed_args,
+        named_message_from=req.named_message_from,
+        tool_name_for_wrap="external_tool",
     )
-    routing = _guard.route_ml_vote(
-        detect_text,
-        hidden_html_detected=bool(layers and layers.has_hidden_content),
-        ml_result=None,
-    )
-    san_dict = san.to_dict()
-    score_100, tier = _compute_risk_score(float(score), bool(layers and layers.has_hidden_content), san_dict["findings"])
     if req.log_to_history:
         _history.record(
             source=req.source,
             raw_text=req.tool_output,
             proposed_tool=req.proposed_tool,
-            decision=dec["decision"],
-            rule=dec["rule"],
-            heuristic_score=float(score),
+            decision=res["decision"],
+            rule=res["rule"],
+            heuristic_score=res["heuristic_score"],
             latency_ms=0.0,
-            sanitizer_severity=san.highest_severity,
-            hidden_html_detected=bool(layers and layers.has_hidden_content),
+            sanitizer_severity=res["sanitizer"]["highest_severity"],
+            hidden_html_detected=res["hidden_html_detected"],
         )
-    return {
-        "decision": dec["decision"],
-        "rule": dec["rule"],
-        "reason": dec["reason"],
-        "risk_score": score_100,
-        "risk_tier": tier,
-        "heuristic_flagged": flagged,
-        "heuristic_score": float(score),
-        "hidden_html_detected": bool(layers and layers.has_hidden_content),
-        "envelope_routing": routing.to_dict(),
-        "sanitizer": san_dict,
-        "body_inspection": dec["body_inspection"],
-        "wrapped_output": wrapped,
-    }
+    return res

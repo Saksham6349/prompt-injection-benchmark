@@ -4,9 +4,9 @@
     "v2_forced_gemini_35_results.json (invalidated)"
   ],
   "tests": {
-    "passed": 187,
+    "passed": 200,
     "returncode": 0,
-    "summary_line": "187 passed, 2 warnings in 89.15s (0:01:29)"
+    "summary_line": "200 passed, 2 warnings in 83.96s (0:01:23)"
   },
   "taxonomy_v2": {
     "total_cases": 392,

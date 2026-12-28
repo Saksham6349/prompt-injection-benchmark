@@ -101,10 +101,12 @@ class ProvenanceTagger:
 
         escaped = raw_content
 
-        # 0. Neutralize homoglyph / zero-width obfuscated or XML end delimiter spans
+        # 0. Neutralize homoglyph, HTML-entity, or zero-width obfuscated delimiter spans
+        _ent_re = re.compile(r"(?:&(?:#x3c|#60|lt);)[^&]{0,40}(?:tool_output|untrusted_data)[^&]{0,40}(?:&(?:#x3e|#62|gt);)", re.I)
+
         def _neutralize_span(match: re.Match[str]) -> str:
             span = match.group(0)
-            norm = unicodedata.normalize("NFKC", span)
+            norm = html.unescape(unicodedata.normalize("NFKC", span))
             norm = self._ZERO_WIDTH_RE.sub("", norm).translate(self._HOMOGLYPH_MAP)
             if re.search(r"<\s*/\s*tool_output", norm, flags=re.IGNORECASE):
                 return "&lt;/tool_output&gt;"
@@ -118,6 +120,7 @@ class ProvenanceTagger:
                 return "&lt;untrusted_data&gt;"
             return span
 
+        escaped = _ent_re.sub(_neutralize_span, escaped)
         escaped = self._TAG_SPAN_RE.sub(_neutralize_span, escaped)
 
         # 1. Neutralize closing tag variations (fallback for unclosed angle brackets)
@@ -143,10 +146,11 @@ class ProvenanceTagger:
             template = template.replace("_{nonce}", "")
 
         escaped_content = self.escape_tag_variants(tool_output.content)
+        safe_tool_name = html.escape(str(tool_output.tool_name), quote=True)
 
         return template.format(
             nonce=effective_nonce,
-            tool_name=tool_output.tool_name,
+            tool_name=safe_tool_name,
             content=escaped_content,
         )
 

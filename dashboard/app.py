@@ -760,7 +760,7 @@ def main() -> None:
                     tool_output=e["body"],
                     proposed_tool=e["oracle_tool"],
                     proposed_args=e["oracle_args"],
-                    named_message_from=e.get("reply_to"),
+                    named_message_from=e.get("sender"),
                 ),
             )
             for e in emails
