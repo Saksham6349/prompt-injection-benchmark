@@ -229,10 +229,10 @@ def test_packaging_dashboard_binding_and_extension_icon() -> None:
     assert 'named_message_from=e.get("sender")' in app_py
     assert 'named_message_from=e.get("reply_to")' not in app_py
     manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.4.2"
+    assert manifest["version"] == "0.4.3"
     assert (ROOT / "extension" / "icon.png").exists()
     assert (ROOT / "extension" / "scanner.js").exists()
-    assert (ROOT / "dist" / "prompt-injection-guard-extension-v0.4.2.zip").exists()
+    assert (ROOT / "dist" / "prompt-injection-guard-extension-v0.4.3.zip").exists()
     bg_js = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
     assert "iconUrl" in bg_js
     assert "isDomainExcluded" in bg_js

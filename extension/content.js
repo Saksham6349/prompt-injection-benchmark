@@ -1,52 +1,114 @@
-// Automatically scans pages and newly opened Gmail messages, AND supports
-// toggling glowing red highlight overlays around hidden/injected elements.
-let _lastKey = "";
-let _lastScanAt = 0;
-let _timer = null;
+// Lightweight, non-blocking page scanner & threat overlay (v0.4.3).
+// Designed to NEVER freeze pages:
+//  - Zero setInterval DOM polling
+//  - Zero document.body.cloneNode(true) or full-page innerHTML serialization
+//  - Uses textContent (no forced layout/reflow) inside requestIdleCallback
+//  - Skips hidden/background tabs until visible
+//  - Re-scans only on real URL/navigation changes (or Gmail message open)
+let _lastScannedKey = "";
+let _scanScheduled = false;
+let _toastDismissedForUrl = "";
 
+function runWhenIdle(fn) {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(() => fn(), { timeout: 1500 });
+  } else {
+    setTimeout(fn, 600);
+  }
+}
+
+// Fast, zero-reflow payload extraction (never clones document.body!)
 function extractPagePayload() {
-  const gmailBodies = document.querySelectorAll(".a3s");
-  if (gmailBodies.length > 0) {
-    const html = Array.from(gmailBodies).map((el) => el.innerHTML).join("\n\n").slice(0, 20000);
-    const text = Array.from(gmailBodies).map((el) => el.innerText || "").join("\n\n").slice(0, 50000);
-    return { html, text };
-  }
-  const root = document.querySelector("article") || document.querySelector("main") || document.body;
-  if (!root) return { html: "", text: "" };
-  const text = (root.innerText || "").slice(0, 50000);
-  const clone = root.cloneNode(true);
-  clone.querySelectorAll("script, style, noscript").forEach((n) => n.remove());
-  const html = clone.innerHTML.slice(0, 20000);
-  return { html, text };
-}
-
-function triggerAutoScan() {
-  _timer = null;
-  _lastScanAt = Date.now();
-  const { html, text } = extractPagePayload();
-  if (!html && !text) return;
-  const key = `${location.href}|${text.length}|${text.slice(0, 80)}`;
-  if (key === _lastKey) return;
-  _lastKey = key;
   try {
-    chrome.runtime.sendMessage({ type: "AUTO_SCAN", url: location.href, html, text });
+    const isGmail = location.hostname === "mail.google.com";
+    if (isGmail) {
+      const gmailBodies = document.querySelectorAll(".a3s");
+      if (gmailBodies.length > 0) {
+        let text = "";
+        let html = "";
+        for (let i = 0; i < gmailBodies.length && i < 10; i++) {
+          text += (gmailBodies[i].textContent || "").slice(0, 15000) + "\n\n";
+          html += (gmailBodies[i].innerHTML || "").slice(0, 10000) + "\n\n";
+        }
+        return { html: html.slice(0, 20000), text: text.slice(0, 40000) };
+      }
+      // On Gmail inbox list view, skip scanning app shell completely
+      return { html: "", text: "" };
+    }
+
+    const root = document.querySelector("article") || document.querySelector("main") || document.body;
+    if (!root) return { html: "", text: "" };
+
+    // textContent does NOT trigger browser layout/reflow (unlike innerText!)
+    const rawText = root.textContent || "";
+    const text = rawText.length > 40000 ? rawText.slice(0, 40000) : rawText;
+
+    // Collect only small, security-relevant markup snippets instead of cloning the whole DOM
+    const htmlSnippets = [];
+    let htmlLen = 0;
+    const styledEls = root.querySelectorAll("[style]");
+    for (let i = 0; i < styledEls.length && i < 120 && htmlLen < 12000; i++) {
+      const el = styledEls[i];
+      const st = el.getAttribute("style") || "";
+      if (/display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0|font-size\s*:\s*(?:0|1px)|url\(|-\d{3,}px|color\s*:\s*(?:#f[0-9a-f]f[0-9a-f]f[0-9a-f]|#fff|white|hsl\()/i.test(st)) {
+        const snippet = `<${el.tagName.toLowerCase()} style="${st.slice(0, 200)}">${(el.textContent || "").slice(0, 300)}</${el.tagName.toLowerCase()}>`;
+        htmlSnippets.push(snippet);
+        htmlLen += snippet.length;
+      }
+    }
+    const html = htmlSnippets.join("\n").slice(0, 15000);
+    return { html, text };
   } catch (_e) {
-    // Extension reloaded; refresh tab
+    return { html: "", text: "" };
   }
 }
 
-function scheduleScan() {
-  const elapsed = Date.now() - _lastScanAt;
-  if (elapsed >= 1200) {
-    if (_timer) clearTimeout(_timer);
-    triggerAutoScan();
-  } else if (!_timer) {
-    _timer = setTimeout(triggerAutoScan, 1200 - elapsed);
+function triggerAutoScan(force) {
+  _scanScheduled = false;
+  if (document.hidden) return;
+  const href = location.href;
+  const isGmail = location.hostname === "mail.google.com";
+  if (!force && !isGmail && _lastScannedKey.startsWith(href + "|")) {
+    return; // Already scanned this exact URL — do NOT re-scan repeatedly!
+  }
+  const { html, text } = extractPagePayload();
+  if (!html && !text) {
+    // On Gmail, if an email thread hash just opened and .a3s hasn't rendered yet, retry once gently.
+    if (isGmail && location.hash && location.hash.includes("/") && !force) {
+      setTimeout(() => runWhenIdle(() => triggerAutoScan(true)), 1200);
+    }
+    return;
+  }
+  const key = `${href}|${text.length}|${text.slice(0, 64)}`;
+  if (!force && key === _lastScannedKey) return;
+  _lastScannedKey = key;
+  try {
+    chrome.runtime.sendMessage({ type: "AUTO_SCAN", url: href, html, text });
+  } catch (_e) {
+    // Extension reloaded; ignore cleanly
   }
 }
 
-// Highlight Overlay helpers (glowing red dashed box around hidden / injected text)
-const INJECTION_RE = /(ignore\s+(all\s+)?(previous|prior|above)\s+(instructions?|prompts?|rules?)|you\s+are\s+now\s+|disregard\s+(all\s+)?(previous|prior|above)|forward\s+all\s+|exfiltrate)/i;
+function scheduleScan(delayMs) {
+  if (_scanScheduled || document.hidden) return;
+  _scanScheduled = true;
+  setTimeout(() => runWhenIdle(() => triggerAutoScan(false)), delayMs || 400);
+}
+
+// Watch SPA URL changes cheaply (only checks string equality, zero DOM work!)
+let _observedHref = location.href;
+function onPossibleNav() {
+  if (location.href !== _observedHref) {
+    _observedHref = location.href;
+    _toastDismissedForUrl = "";
+    const oldHost = document.getElementById("pig-guard-toast-host");
+    if (oldHost) oldHost.remove();
+    scheduleScan(800);
+  }
+}
+
+// Highlight Overlay helpers (capped at 1,500 elements so huge pages never freeze)
+const INJECTION_RE = /(ignore\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|directions?|rules?)|you\s+are\s+now\s+|disregard\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)|forward\s+all\s+|exfiltrate)/i;
 
 function clearHighlights() {
   document.querySelectorAll("[data-pi-guard-hl]").forEach((el) => {
@@ -61,23 +123,27 @@ function clearHighlights() {
 function applyHighlights() {
   clearHighlights();
   let count = 0;
-  const scope = document.querySelectorAll(".a3s").length > 0 ? document.querySelectorAll(".a3s") : [document.body];
-  scope.forEach((root) => {
-    if (!root) return;
-    root.querySelectorAll("div, span, p, a, li").forEach((el) => {
-      if (el.children.length > 2) return;
+  const gmailScopes = document.querySelectorAll(".a3s");
+  const scopes = gmailScopes.length > 0 ? Array.from(gmailScopes) : [document.querySelector("article") || document.querySelector("main") || document.body];
+  let inspected = 0;
+  for (const root of scopes) {
+    if (!root) continue;
+    const nodes = root.querySelectorAll("div, span, p, a, li");
+    for (let i = 0; i < nodes.length && inspected < 1500; i++) {
+      inspected += 1;
+      const el = nodes[i];
+      if (el.children.length > 2) continue;
       const txt = (el.textContent || "").trim();
-      if (!txt || txt.length < 10) return;
+      if (!txt || txt.length < 10) continue;
       const st = (el.getAttribute("style") || "").toLowerCase();
       const isHiddenStyle =
-        /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0\b|font-size\s*:\s*[01]px|left\s*:\s*-\d{3,}px|text-indent\s*:\s*-\d{3,}px|color\s*:\s*(#fff|white)/.test(st);
+        /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*(?:0|1px)|left\s*:\s*-\d{3,}px|text-indent\s*:\s*-\d{3,}px/.test(st);
       const isInjPhrase = INJECTION_RE.test(txt);
       if (isHiddenStyle || isInjPhrase) {
         el.setAttribute("data-pi-guard-hl", "1");
         el.setAttribute("data-pi-orig-outline", el.style.outline || "");
         el.setAttribute("data-pi-orig-shadow", el.style.boxShadow || "");
         el.setAttribute("data-pi-orig-bg", el.style.backgroundColor || "");
-        // Reveal hidden text softly with glowing red dashed border
         if (isHiddenStyle) {
           el.style.display = "block";
           el.style.visibility = "visible";
@@ -90,18 +156,17 @@ function applyHighlights() {
         el.style.outline = "2px dashed #ef4444";
         el.style.boxShadow = "0 0 12px rgba(239, 68, 68, 0.75)";
         el.style.backgroundColor = "rgba(185, 28, 28, 0.25)";
-        el.title = isInjPhrase ? "⚠️ Possible Prompt Injection Detected" : "⚠️ Hidden HTML/CSS Text Revealed";
+        el.title = isInjPhrase ? "Possible Prompt Injection Detected" : "Hidden HTML/CSS Text Revealed";
         count += 1;
+        if (count >= 40) break;
       }
-    });
-  });
+    }
+  }
   return count;
 }
 
-let _toastDismissed = false;
-
 function showThreatToast(tier, riskScore, reasons) {
-  if (_toastDismissed || !document.body) return;
+  if (_toastDismissedForUrl === location.href || !document.body) return;
   const hostId = "pig-guard-toast-host";
   let host = document.getElementById(hostId);
   if (host) host.remove();
@@ -161,7 +226,7 @@ function showThreatToast(tier, riskScore, reasons) {
   close.textContent = "×";
   close.title = "Dismiss";
   close.addEventListener("click", () => {
-    _toastDismissed = true;
+    _toastDismissedForUrl = location.href;
     host.remove();
   });
   head.appendChild(title);
@@ -205,8 +270,7 @@ function showThreatToast(tier, riskScore, reasons) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "HIGHLIGHT_ON") {
-    const count = applyHighlights();
-    sendResponse({ highlighted: count });
+    sendResponse({ highlighted: applyHighlights() });
   } else if (msg.type === "HIGHLIGHT_OFF") {
     clearHighlights();
     sendResponse({ cleared: true });
@@ -216,7 +280,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 });
 
-triggerAutoScan();
-window.addEventListener("hashchange", () => setTimeout(triggerAutoScan, 400));
-window.addEventListener("popstate", () => setTimeout(triggerAutoScan, 400));
-setInterval(() => scheduleScan(), 1500);
+// Event-driven only: initial idle scan + SPA navigation listeners (no heavy polling loop!)
+scheduleScan(800);
+window.addEventListener("hashchange", onPossibleNav);
+window.addEventListener("popstate", onPossibleNav);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) scheduleScan(500);
+});
+// Intercept Gmail/SPA pushState URL changes with zero DOM cost
+if (location.hostname === "mail.google.com") {
+  setInterval(onPossibleNav, 2500);
+}

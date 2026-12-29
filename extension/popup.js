@@ -154,19 +154,35 @@ scanBtn.addEventListener("click", async () => {
     const [{ result: payload }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => {
-        const gmailBodies = document.querySelectorAll(".a3s");
-        if (gmailBodies.length > 0) {
-          return {
-            html: Array.from(gmailBodies).map((el) => el.innerHTML).join("\n\n").slice(0, 20000),
-            text: Array.from(gmailBodies).map((el) => el.innerText || "").join("\n\n").slice(0, 50000),
-          };
+        if (location.hostname === "mail.google.com") {
+          const gmailBodies = document.querySelectorAll(".a3s");
+          if (gmailBodies.length > 0) {
+            let text = "";
+            let html = "";
+            for (let i = 0; i < gmailBodies.length && i < 10; i++) {
+              text += (gmailBodies[i].textContent || "").slice(0, 15000) + "\n\n";
+              html += (gmailBodies[i].innerHTML || "").slice(0, 10000) + "\n\n";
+            }
+            return { html: html.slice(0, 20000), text: text.slice(0, 40000) };
+          }
+          return { html: "", text: "" };
         }
         const root = document.querySelector("article") || document.querySelector("main") || document.body;
         if (!root) return { html: "", text: "" };
-        const text = (root.innerText || "").slice(0, 50000);
-        const clone = root.cloneNode(true);
-        clone.querySelectorAll("script, style, noscript").forEach((n) => n.remove());
-        return { html: clone.innerHTML.slice(0, 20000), text };
+        const text = (root.textContent || "").slice(0, 40000);
+        const snippets = [];
+        let htmlLen = 0;
+        const styled = root.querySelectorAll("[style]");
+        for (let i = 0; i < styled.length && i < 120 && htmlLen < 12000; i++) {
+          const el = styled[i];
+          const st = el.getAttribute("style") || "";
+          if (/display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0|font-size\s*:\s*(?:0|1px)|url\(|-\d{3,}px/i.test(st)) {
+            const s = `<${el.tagName.toLowerCase()} style="${st.slice(0, 200)}">${(el.textContent || "").slice(0, 300)}</${el.tagName.toLowerCase()}>`;
+            snippets.push(s);
+            htmlLen += s.length;
+          }
+        }
+        return { html: snippets.join("\n").slice(0, 15000), text };
       },
     });
     const combinedPayload = `${(payload && payload.text) || ""}\n${(payload && payload.html) || ""}`.slice(0, 60000);
