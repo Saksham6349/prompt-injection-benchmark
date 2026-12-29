@@ -406,7 +406,7 @@ This project is licensed under the **MIT License**.
 
 ```bibtex
 @misc{saksham_prompt_injection_2026,
-  author = {Saksham},
+  author = {Saksham and Vaishvi Verma},
   title  = {Prompt-Injection Benchmark and Lightweight Defense for Tool-Using LLM Agents},
   year   = {2026},
   note   = {Capstone Project}

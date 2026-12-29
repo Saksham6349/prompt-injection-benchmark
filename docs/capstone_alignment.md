@@ -1,7 +1,7 @@
 # Capstone Project Alignment & Compliance Guide
 
 **Course:** BCSE498J Project – II / CBS1904 Capstone Project  
-**Author:** Saksham  
+**Authors:** Saksham, Vaishvi Verma  
 **Title:** Prompt-Injection Benchmark and Lightweight Defense for Tool-Using LLM Agents  
 **Domain:** Information Security / Quantum AI / Computational Intelligence  
 
